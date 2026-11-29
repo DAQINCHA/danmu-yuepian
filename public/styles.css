@@ -3655,12 +3655,25 @@ body.dragging::after {
 
 @media (max-width: 860px) {
   .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: calc(50px + env(safe-area-inset-top));
     margin: 0;
+    padding: env(safe-area-inset-top) 14px 0;
     border-radius: 0;
     border-top: 0;
     border-left: 0;
     border-right: 0;
+    background: #060b0d;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    z-index: 20;
   }
+  /* 署名聚光时顶栏本就是相对定位，这里同步固定，避免 iOS 27 重新触发模糊 */
+  body.author-spotlight .topbar { position: fixed; }
   /* 窄屏以审片为主，隐藏顶栏「新建项目」与「上传影片」 */
   #project-new,
   #upload-open { display: none !important; }
@@ -3752,13 +3765,15 @@ body.dragging::after {
   .workspace {
     flex-direction: column;
     padding: 0;
+    padding-top: calc(50px + env(safe-area-inset-top));
     gap: 0;
   }
   .workspace:has(.empty.library-view:not([hidden])) {
-    margin-top: -50px;
+    margin-top: 0;
+    padding-top: calc(50px + env(safe-area-inset-top));
   }
   .empty.library-view {
-    padding-top: 54px;
+    padding-top: 4px;
   }
   .sidebar {
     flex: 0 0 auto;
@@ -3802,7 +3817,7 @@ body.dragging::after {
 }
 
 @media (max-width: 620px) {
-  .topbar { padding: 0 10px; gap: 8px; }
+  .topbar { padding: env(safe-area-inset-top) 10px 0; gap: 8px; }
   .presence { display: none; }
   .brand { gap: 8px; }
   .topbar-right { flex: 1 1 auto; justify-content: flex-end; gap: 6px; }

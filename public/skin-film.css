@@ -1178,6 +1178,10 @@ html[data-skin="film"] .toast.err {
     border-top: 0;
     border-left: 0;
     border-right: 0;
+    /* 窄屏用实色炭黑顶栏，避免 iOS 27 对毛玻璃顶栏过度模糊 */
+    background: #141210;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   html[data-skin="film"] .sidebar,
   html[data-skin="film"] .toolbar,
