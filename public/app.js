@@ -374,7 +374,7 @@ function applySkin(next, { notify = false } = {}) {
   } catch {}
 
   const themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) themeMeta.content = isFilm ? '#0a0908' : '#000000';
+  if (themeMeta) themeMeta.content = isFilm ? '#141210' : '#060b0d';
 
   if (dom.skinToggle) {
     dom.skinToggle.setAttribute('aria-pressed', String(isFilm));
@@ -3798,12 +3798,26 @@ function releaseCovers(root) {
   root.querySelectorAll('img[data-cover]').forEach((node) => coverObserver.unobserve(node));
 }
 
+const loadedCoverUrls = new Set();
+
+function applyCachedCoverAttrs(img, url) {
+  if (loadedCoverUrls.has(url)) {
+    img.loading = 'eager';
+    img.decoding = 'sync';
+  } else {
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.addEventListener('load', () => loadedCoverUrls.add(url), { once: true });
+  }
+}
+
 function assignCover(img, videoId, url) {
-  img.loading = 'lazy';
+  applyCachedCoverAttrs(img, url);
   img.addEventListener('error', () => {
     if (img.dataset.cover !== videoId || img.dataset.coverRetry === '1') return;
     img.dataset.coverRetry = '1';
     knownCovers.delete(videoId);
+    loadedCoverUrls.delete(url);
     coverJobs.delete(videoId);
     img.removeAttribute('src');
     watchMissingCover(img, videoId);
@@ -3840,7 +3854,6 @@ function watchMissingCover(img, videoId) {
 function mountCover(img, videoId, ready) {
   if (!videoId) return;
   img.alt = '';
-  img.decoding = 'async';
   img.draggable = false;
   img.dataset.cover = videoId;
   const known = knownCovers.get(videoId);
@@ -3979,14 +3992,14 @@ function initHomeTabs() {
         state.projectSearch = '';
         if (dom.projectSearch) dom.projectSearch.value = '';
       }
+      if (dom.empty && dom.empty.scrollTop) dom.empty.scrollTop = 0;
+      if (window.scrollY) window.scrollTo(0, 0);
       if (!onHome) {
         go('/');
       } else {
         syncTopbarNav();
         renderLibraryView();
       }
-      if (dom.empty) dom.empty.scrollTop = 0;
-      window.scrollTo(0, 0);
     });
   }
   dom.homeBack?.addEventListener('click', () => {
@@ -4069,11 +4082,11 @@ function personalTile(name, video) {
   tile.className = 'personal-tile';
   if (video.hasCover || knownCovers.has(video.id)) {
     const img = document.createElement('img');
+    const url = knownCovers.get(video.id) || coverUrl(video.id);
     img.alt = '';
-    img.decoding = 'async';
     img.draggable = false;
-    img.loading = 'lazy';
-    img.src = knownCovers.get(video.id) || coverUrl(video.id);
+    applyCachedCoverAttrs(img, url);
+    img.src = url;
     img.addEventListener('error', () => {
       tile.replaceChildren(fallbackArt(name));
     }, { once: true });

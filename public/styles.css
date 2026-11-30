@@ -3655,6 +3655,8 @@ body.dragging::after {
 .mobile-dock { display: none; }
 
 @media (max-width: 860px) {
+  /* 窄屏根底色与实色顶栏对齐，和系统状态栏无缝衔接 */
+  html { background-color: #060b0d; }
   .topbar {
     position: fixed;
     top: 0;
@@ -3669,6 +3671,8 @@ body.dragging::after {
     border-left: 0;
     border-right: 0;
     background: #060b0d;
+    /* 去掉桌面端继承的顶部 1px 内高光线，避免状态栏交界处出现横线 */
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     z-index: 20;
@@ -3759,6 +3763,13 @@ body.dragging::after {
       0 2px 10px rgba(var(--accent-rgb), 0.18);
   }
   .project-grid { grid-template-columns: 1fr; }
+  /* 窄屏卡片去掉高开销毛玻璃，避免切换「项目 / 个人」标签重建列表时 iOS 合成层整屏闪烁 */
+  .project-card,
+  .version-row {
+    background: #0d1a1f;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   /* 手机端版本行：封面居左、标题与上传信息排到右侧，操作栏占满底行 */
   .version-row {
     display: grid;
