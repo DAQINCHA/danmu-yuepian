@@ -1261,6 +1261,7 @@ body.author-spotlight .toast { z-index: 100; }
 .final-folder .project-name { color: var(--gold-text); }
 .personal-folder-title.is-final { color: var(--gold-text); }
 .version-meta { margin-top: 3px; color: var(--text-dim); font-size: var(--fs-sm); }
+.version-meta-line + .version-meta-line::before { content: ' · '; white-space: pre; }
 .version-move { flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; cursor: default; }
 /* 版本行上的「改名 / 删除 / 设为最终版」：悬浮到这一行才出现（和项目卡片的动作按钮同一套做法）。
    用 opacity 不用 display，按钮位置一直占着，悬浮时不会挤动旁边常驻的「移动到... / 下载」。 */
@@ -3779,14 +3780,25 @@ body.dragging::after {
     min-width: 0;
   }
   .version-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     margin-top: 4px;
-    line-height: 1.4;
+    line-height: 1.35;
   }
+  .version-meta-line {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .version-meta-line + .version-meta-line::before { content: none; }
   .version-row.renaming .version-main { grid-column: 1 / -1; }
   .version-move {
     grid-column: 1 / -1;
     width: 100%;
   }
+  .version-move .version-download { display: none; }
   .version-move select { flex: 0 0 auto; }
   body { overflow: auto; }
   .workspace {

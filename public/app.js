@@ -4647,12 +4647,19 @@ function versionRow(video, version, finalId) {
   title.append(name);
   const meta = document.createElement('div');
   meta.className = 'version-meta';
-  meta.textContent = [
+  const fileMeta = document.createElement('span');
+  fileMeta.className = 'version-meta-line';
+  fileMeta.textContent = [
     video.duration ? clockTime(video.duration) : '时长未知',
     fileSize(video.size),
+  ].filter(Boolean).join(' · ');
+  const uploadMeta = document.createElement('span');
+  uploadMeta.className = 'version-meta-line';
+  uploadMeta.textContent = [
     video.uploader ? `上传 ${video.uploader}` : '',
     relativeTime(video.createdAt),
   ].filter(Boolean).join(' · ');
+  meta.append(fileMeta, uploadMeta);
   if (state.renameId === video.id) main.append(buildRenameForm(video), meta);
   else main.append(title, meta);
 
@@ -4694,7 +4701,7 @@ function versionRow(video, version, finalId) {
 
   // 原生下载：交给浏览器自己流式接收，大文件不进内存，也不冒泡去跳看片页
   const download = document.createElement('a');
-  download.className = 'btn tiny ghost';
+  download.className = 'btn tiny ghost version-download';
   download.href = `/api/videos/${encodeURIComponent(video.id)}/file?download=1`;
   download.download = '';
   download.textContent = '下载';
