@@ -3770,6 +3770,20 @@ body.dragging::after {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  /* 手机端项目卡片封面下方信息合并为单行：左项目名、右支数与更新时间 */
+  .project-body { padding: 10px 12px; }
+  .project-copy {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .project-name { flex: 1 1 auto; min-width: 0; }
+  .project-meta {
+    flex: none;
+    margin-top: 0;
+    white-space: nowrap;
+  }
   /* 手机端版本行：封面居左、标题与上传信息排到右侧，操作栏占满底行 */
   .version-row {
     display: grid;
