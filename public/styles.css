@@ -3758,8 +3758,35 @@ body.dragging::after {
       0 2px 10px rgba(var(--accent-rgb), 0.18);
   }
   .project-grid { grid-template-columns: 1fr; }
-  .version-row { flex-wrap: wrap; }
-  .version-move { width: 100%; }
+  /* 手机端版本行：封面居左、标题与上传信息排到右侧，操作栏占满底行 */
+  .version-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 12px;
+  }
+  .version-cover {
+    width: 112px;
+    height: 63px;
+  }
+  .version-main { min-width: 0; }
+  .version-title {
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .version-title span:last-child {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .version-meta {
+    margin-top: 4px;
+    line-height: 1.4;
+  }
+  .version-row.renaming .version-main { grid-column: 1 / -1; }
+  .version-move {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
   .version-move select { flex: 0 0 auto; }
   body { overflow: auto; }
   .workspace {
