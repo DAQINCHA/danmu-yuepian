@@ -1253,3 +1253,86 @@ html[data-skin="film"] .toast.err {
     border-left-color: #8a6100 !important;
   }
 }
+
+/* ── 窄屏按钮放大后的暖胶片材质同步（仅屏幕窄屏，不碰打印） ──────────── */
+
+@media screen and (max-width: 860px) {
+  html[data-skin="film"] .btn.tiny,
+  html[data-skin="film"] .btn.tool-icon,
+  html[data-skin="film"] .project-icon { border-radius: 7px; }
+
+  html[data-skin="film"] .btn.ghost,
+  html[data-skin="film"] #composer-collapse,
+  html[data-skin="film"] #draw-cancel,
+  html[data-skin="film"] #compare-close,
+  html[data-skin="film"] #compare-offset-val:not(.shifted) {
+    border-color: rgba(255, 244, 224, 0.13);
+    background: linear-gradient(180deg, rgba(255, 246, 232, 0.065), rgba(255, 246, 232, 0.02));
+  }
+  /* 偏移已改动（.shifted）时保留琥珀高亮，不被上面的灰底盖掉 */
+  html[data-skin="film"] #compare-offset-val.shifted {
+    border-color: rgba(240, 202, 125, 0.5);
+    background: rgba(226, 168, 75, 0.14);
+    color: #f5ce86;
+  }
+
+  html[data-skin="film"] .home-back,
+  html[data-skin="film"] #personal-folder-rename {
+    border-color: rgba(226, 168, 75, 0.35);
+    background: rgba(226, 168, 75, 0.12);
+  }
+
+  html[data-skin="film"] .version-move {
+    border-top-color: rgba(255, 244, 224, 0.07);
+  }
+  html[data-skin="film"] .version-move .btn:not(.version-download) {
+    border-radius: 7px;
+    border-color: rgba(255, 244, 224, 0.13);
+    background: linear-gradient(180deg, rgba(255, 246, 232, 0.065), rgba(255, 246, 232, 0.02));
+  }
+  html[data-skin="film"] .version-move .btn.final:not(.version-download) {
+    border-color: rgba(226, 168, 75, 0.38);
+    background: rgba(226, 168, 75, 0.13);
+  }
+  html[data-skin="film"] .version-move .btn.danger-text:not(.version-download) {
+    border-color: rgba(226, 83, 71, 0.32);
+    background: rgba(226, 83, 71, 0.1);
+  }
+  html[data-skin="film"] .version-move select { border-radius: 7px; }
+
+  html[data-skin="film"] .timeline {
+    height: 36px;
+    padding-bottom: 8px;
+  }
+  html[data-skin="film"] .timeline-rail { height: 6px; }
+  html[data-skin="film"] .timeline-waveform {
+    bottom: 2px;
+    height: 20px;
+  }
+  html[data-skin="film"] .timeline-heatmap {
+    bottom: 12px;
+    height: 20px;
+  }
+  html[data-skin="film"] .timeline-head {
+    top: -9px;
+    width: 2.5px;
+    height: 22px;
+  }
+
+  html[data-skin="film"] .item-reply-btn,
+  html[data-skin="film"] .item-del,
+  html[data-skin="film"] .reply-del {
+    border-color: rgba(255, 244, 224, 0.12);
+    background: rgba(255, 246, 232, 0.05);
+  }
+  /* 回复框打开时保持琥珀高亮，不被上面的中性键帽材质盖掉 */
+  html[data-skin="film"] .item-reply-btn.active {
+    border-color: rgba(226, 168, 75, 0.45);
+    background: rgba(226, 168, 75, 0.16);
+    color: #f5ce86;
+  }
+  html[data-skin="film"] .reply-input {
+    border-color: rgba(255, 244, 224, 0.12);
+    background: #14120f;
+  }
+}
