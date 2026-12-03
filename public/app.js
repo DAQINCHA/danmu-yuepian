@@ -361,7 +361,7 @@ function cacheDom() {
     'sidebar', 'sidebar-resizer',
     'video-title', 'video-meta', 'tabs', 'list', 'count-all', 'count-comment', 'count-annotation',
     'report-open',
-    'library-modal', 'library-grid', 'library-page', 'library-crumb', 'home-nav', 'home-back', 'home-tabs', 'home-dock', 'project-grid', 'home-knowledge', 'project-folder-layout', 'version-list', 'project-summary',
+    'library-modal', 'library-grid', 'library-page', 'library-crumb', 'home-nav', 'home-back', 'home-tabs', 'home-dock', 'home-layout', 'project-grid', 'home-knowledge', 'project-folder-layout', 'version-list', 'project-summary',
     'library-actions', 'intro-card', 'intro-close',
     'personal-folder-head', 'personal-folder-title', 'personal-folder-rename',
     'upload-modal', 'dropzone', 'file-input', 'title-label', 'title-input', 'upload-project', 'upload-project-select', 'upload-new-project',
@@ -4236,6 +4236,7 @@ function renderLibraryView() {
   const showSummary = showProject && Boolean(project);
   dom.libraryPage.hidden = false;
   dom.empty.classList.add('library-view');
+  if (dom.homeLayout) dom.homeLayout.hidden = !home;
   dom.projectGrid.hidden = !home;
   if (dom.projectFolderLayout) dom.projectFolderLayout.hidden = !showProject;
   dom.versionList.hidden = !showProject;
@@ -5754,8 +5755,8 @@ function renderHomeKnowledge() {
   filters.className = 'knowledge-filters';
   for (const [value, label, kind] of [
     ['all', '全部', null],
-    ['pitfall', '避坑与问题', 'pitfall'],
-    ['tip', '经验与技巧', 'tip'],
+    ['pitfall', '避坑', 'pitfall'],
+    ['tip', '经验', 'tip'],
   ]) {
     const button = document.createElement('button');
     button.type = 'button';

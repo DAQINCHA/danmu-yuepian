@@ -708,7 +708,23 @@ html[data-skin="film"] .summary-field.is-tip .summary-add-item:hover:not(:disabl
 
 /* 主页「可复用经验」墙：暖炭黑底衬 + 暗房红绿 */
 html[data-skin="film"] .home-knowledge {
-  border-top-color: rgba(255, 244, 224, 0.08);
+  border-radius: 10px;
+  border-color: rgba(255, 244, 224, 0.095);
+  background: linear-gradient(180deg, #171513, #12100e);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 230, 0.06),
+    0 10px 26px rgba(0, 0, 0, 0.42);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-skin="film"] .knowledge-body {
+  scrollbar-color: rgba(226, 168, 75, 0.34) transparent;
+}
+html[data-skin="film"] .knowledge-body::-webkit-scrollbar-thumb {
+  background: rgba(226, 168, 75, 0.3);
+}
+html[data-skin="film"] .knowledge-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 168, 75, 0.46);
 }
 html[data-skin="film"] .knowledge-title {
   color: #f4ecdd;
@@ -1644,7 +1660,8 @@ html[data-skin="film"] .toast.err {
     border-color: rgba(255, 244, 224, 0.12);
     background: #14120f;
   }
-  html[data-skin="film"] .project-summary {
+  html[data-skin="film"] .project-summary,
+  html[data-skin="film"] .home-knowledge {
     background: #141210;
   }
   html[data-skin="film"] .summary-textarea {
