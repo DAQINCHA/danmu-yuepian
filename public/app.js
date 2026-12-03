@@ -31,7 +31,7 @@ const STORE = {
 // 和服务端 config.maxAnnotationSpan 保持一致
 const MAX_ANN_SPAN = 12;
 // 设为最终版前项目总结的最少有效字数（不含空白字符）与上限，与服务端一致
-const MIN_PROJECT_SUMMARY_CHARS = 100;
+const MIN_PROJECT_SUMMARY_CHARS = 50;
 const MAX_PROJECT_SUMMARY_CHARS = 5000;
 
 const state = {
@@ -4755,7 +4755,7 @@ function versionRow(video, version, finalId) {
     if (!isFinal) finalButton.classList.add('version-hover-btn');
     finalButton.title = isFinal
       ? '取消后这一版就只是普通版本'
-      : '把这一版定为成片（需先写满 100 字项目总结）';
+      : `把这一版定为成片（需先写满 ${MIN_PROJECT_SUMMARY_CHARS} 字项目总结）`;
     finalButton.addEventListener('click', async (event) => {
       event.stopPropagation();
       if (isFinal) {
@@ -4782,7 +4782,7 @@ function versionRow(video, version, finalId) {
           });
           resetSummaryEditor();
           await refreshVideos();
-          toast(draftedFree ? '已触发彩蛋 · 免除 100 字限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
+          toast(draftedFree ? `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制，已设为最终版` : '项目总结已沉淀，已设为最终版');
         } catch (err) {
           state.summarySaving = false;
           toast(err.message, true);
@@ -4857,7 +4857,7 @@ function countSummaryChars(text) {
   return Array.from(text.replace(/\s+/g, '')).length;
 }
 
-// 项目总结彩蛋：内容完全匹配 /free 时免除 100 字下限（严格全等，不做 trim / 大小写归一）
+// 项目总结彩蛋：内容完全匹配 /free 时免除 50 字下限（严格全等，不做 trim / 大小写归一）
 const SUMMARY_FREE_CODE = '/free';
 
 function isSummaryExempt(value) {
@@ -4956,8 +4956,8 @@ function syncSummaryEditorUI(project) {
     countEl.classList.toggle('is-warn', !ready && finalized);
     if (exempt) {
       countEl.textContent = pendingFinal
-        ? '已触发彩蛋 · 免除 100 字限制，可直接完结定稿'
-        : '已触发彩蛋 · 免除 100 字限制';
+        ? `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制，可直接完结定稿`
+        : `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制`;
     } else if (ready) {
       countEl.textContent = pendingFinal
         ? `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可以直接完结定稿`
@@ -5008,12 +5008,12 @@ async function saveSummaryEdit(project, { finalize = false } = {}) {
       });
       resetSummaryEditor();
       await refreshVideos();
-      toast(exempt ? '已触发彩蛋 · 免除 100 字限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
+      toast(exempt ? `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制，已设为最终版` : '项目总结已沉淀，已设为最终版');
     } else {
       await api.saveProjectSummary(project.id, state.summaryDraft, state.author);
       resetSummaryEditor();
       await refreshVideos();
-      if (exempt) toast('已触发彩蛋 · 免除 100 字限制');
+      if (exempt) toast(`已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制`);
       else toast(len > 0 ? '项目总结已保存' : '已清空项目总结');
     }
   } catch (err) {
@@ -5168,7 +5168,7 @@ function renderProjectSummary(project) {
         rightMeta.textContent = '免检，可直接设为最终版';
       } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
         rightMeta.classList.add('is-ready');
-        rightMeta.textContent = '已满 100 字，可设最终版';
+        rightMeta.textContent = `已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可设最终版`;
       } else {
         rightMeta.textContent = `还差 ${MIN_PROJECT_SUMMARY_CHARS - savedLen} 字可定稿`;
       }
@@ -5206,7 +5206,7 @@ function renderProjectSummary(project) {
     cta.addEventListener('click', () => enterSummaryEdit(project, { focus: true }));
     const rule = document.createElement('p');
     rule.className = 'summary-empty-rule';
-    rule.textContent = '设最终版前满 100 字即可，平时可随时暂存草稿';
+    rule.textContent = `设最终版前满 ${MIN_PROJECT_SUMMARY_CHARS} 字即可，平时可随时暂存草稿`;
     empty.append(hint, prompts, cta, rule);
     readBox.append(empty);
 
@@ -5228,7 +5228,7 @@ function renderProjectSummary(project) {
       const banner = document.createElement('div');
       banner.className = 'summary-final-banner';
       const verTag = ver ? `v${ver} ` : '';
-      banner.textContent = `正准备将 ${verTag}《${targetVideo.title}》设为最终版 · 写满 100 字即可一键完结`;
+      banner.textContent = `正准备将 ${verTag}《${targetVideo.title}》设为最终版 · 写满 ${MIN_PROJECT_SUMMARY_CHARS} 字即可一键完结`;
       children.push(banner);
     }
   }
