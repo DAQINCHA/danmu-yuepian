@@ -823,13 +823,6 @@ body.author-spotlight .toast { z-index: 100; }
   box-sizing: border-box;
   padding: 28px clamp(20px, 3vw, 40px) 32px;
 }
-/* 项目页是纵向视频列表，不要拉满窗口；右侧带项目总结栏时再放宽容纳双栏 */
-.empty.library-view:has(#version-list:not([hidden])) .library-page {
-  max-width: 960px;
-}
-.empty.library-view:has(#project-summary:not([hidden])) .library-page {
-  max-width: 1360px;
-}
 /* 没在看片时侧栏是空的，让首页和项目页用满窗口宽度 */
 .workspace:has(.empty.library-view:not([hidden])) .sidebar { display: none; }
 
@@ -1187,7 +1180,7 @@ body.author-spotlight .toast { z-index: 100; }
 .project-folder-layout {
   display: flex;
   align-items: flex-start;
-  gap: 22px;
+  gap: 24px;
 }
 .project-folder-layout[hidden] { display: none; }
 .version-list { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -1557,8 +1550,8 @@ body.author-spotlight .toast { z-index: 100; }
 
 /* ── 项目页右侧：项目踩坑与总结（阅读态 / 编辑态双形态） ─────────────── */
 .project-summary {
-  flex: 0 0 390px;
-  width: 390px;
+  flex: 0 0 380px;
+  width: 380px;
   position: sticky;
   top: 16px;
   display: flex;
@@ -2106,7 +2099,7 @@ body.author-spotlight .toast { z-index: 100; }
   cursor: not-allowed;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1120px) {
   .project-folder-layout {
     flex-direction: column;
     align-items: stretch;
@@ -2116,8 +2109,6 @@ body.author-spotlight .toast { z-index: 100; }
     width: 100%;
     position: static;
   }
-}
-@media (max-width: 1120px) {
   .home-layout {
     flex-direction: column;
     align-items: stretch;
