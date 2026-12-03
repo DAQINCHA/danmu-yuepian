@@ -5148,6 +5148,13 @@ async function saveSummaryEdit(project, { finalize = false } = {}) {
     toast(`已定稿的项目两栏均需保留，且每条不少于 ${MIN_SUMMARY_ITEM_CHARS} 字`, true);
     return;
   }
+  // 旧后端会把数组当空串覆盖，发请求前先确认本地项目对象已经是新版数组结构
+  const latestProject = projectById(project.id) || project;
+  if (!Array.isArray(latestProject.summaryPitfalls) || !Array.isArray(latestProject.summaryTips)) {
+    syncSummaryEditorUI(project);
+    toast('服务端尚未重启加载新版接口，为避免覆盖旧数据已暂停保存，请先重启服务后再试（草稿已保留）', true);
+    return;
+  }
   state.summarySaving = true;
   syncSummaryEditorUI(project);
   try {
@@ -5500,22 +5507,12 @@ function renderProjectSummary(project) {
       kind: 'pitfall',
       label: '需要避的坑 · 遇到的问题',
       aria: '避坑与问题',
-      placeholder: [
-        '哪些坑值得下次提前避开——',
-        '· 哪一处反复修改最耗时，问题出在前期的哪里？',
-        '· 素材、沟通或导出环节踩过什么坑？',
-      ].join('\n'),
     }),
     buildSummaryField(project, {
       field: 'tips',
       kind: 'tip',
       label: '值得复用的经验 · 技巧',
       aria: '可复用经验与技巧',
-      placeholder: [
-        '哪些做法下次还想再用——',
-        '· 哪个节奏、镜头或调色解法效果很好？',
-        '· 流程上有什么省时间的小技巧值得留给团队？',
-      ].join('\n'),
     }),
   );
 
@@ -5649,10 +5646,16 @@ function buildSummaryItem(project, cfg, index, value) {
   textarea.className = 'summary-textarea summary-item-input';
   textarea.dataset.summaryField = cfg.field;
   textarea.dataset.summaryIndex = String(index);
-  textarea.rows = 2;
+  textarea.rows = 3;
   textarea.maxLength = MAX_SUMMARY_ITEM_CHARS;
   textarea.value = value;
-  textarea.placeholder = cfg.placeholder;
+  textarea.placeholder = index === 0
+    ? (cfg.field === 'pitfalls'
+      ? '记一条具体踩过的坑或问题（如素材、沟通、节奏或导出卡点，≥15 字）'
+      : '记一条值得下次复用的经验或技巧（如镜头、调色、转场或流程，≥15 字）')
+    : (cfg.field === 'pitfalls'
+      ? '再记一条需要避开的坑或问题（≥15 字）'
+      : '再记一条值得复用的经验或技巧（≥15 字）');
   textarea.setAttribute('aria-label', `${cfg.aria}第 ${index + 1} 条`);
   textarea.addEventListener('input', () => {
     const values = summaryDraftList(cfg.field);
@@ -5675,26 +5678,25 @@ function buildSummaryItem(project, cfg, index, value) {
     }
   });
 
-  const foot = document.createElement('div');
-  foot.className = 'summary-item-foot';
   const meter = document.createElement('div');
   meter.className = 'summary-progress';
   const fill = document.createElement('div');
   fill.className = 'summary-progress-fill';
   meter.append(fill);
+
+  const foot = document.createElement('div');
+  foot.className = 'summary-item-foot';
   const count = document.createElement('span');
   count.className = 'summary-count';
-  const spacer = document.createElement('span');
-  spacer.className = 'summary-item-spacer';
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'summary-item-delete';
   del.textContent = '删除';
   del.title = '删除这一条';
   del.addEventListener('click', () => removeSummaryItem(project, cfg, index));
-  foot.append(meter, count, spacer, del);
+  foot.append(count, del);
 
-  item.append(textarea, foot);
+  item.append(textarea, meter, foot);
   return item;
 }
 

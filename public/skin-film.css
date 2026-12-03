@@ -687,8 +687,13 @@ html[data-skin="film"] .summary-item-delete:hover:not(:disabled) {
   color: #f4978e;
 }
 html[data-skin="film"] .summary-add-item {
+  width: 100%;
+  justify-content: center;
   border-color: rgba(255, 244, 224, 0.14);
   color: #a89f91;
+}
+html[data-skin="film"] .summary-item-editor > .summary-progress {
+  width: 100%;
 }
 html[data-skin="film"] .summary-field.is-pitfall .summary-add-item:hover:not(:disabled) {
   border-color: rgba(226, 83, 71, 0.36);
