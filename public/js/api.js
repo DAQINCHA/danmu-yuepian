@@ -16,9 +16,7 @@ async function request(method, url, body) {
     if (data.hint) error.hint = data.hint;
     if (data.remaining !== undefined) error.remaining = data.remaining;
     if (data.summaryRequired) error.summaryRequired = true;
-    if (data.minSummaryFieldLength !== undefined) error.minSummaryFieldLength = data.minSummaryFieldLength;
-    if (data.pitfallsLength !== undefined) error.pitfallsLength = data.pitfallsLength;
-    if (data.tipsLength !== undefined) error.tipsLength = data.tipsLength;
+    if (data.minSummaryItemLength !== undefined) error.minSummaryItemLength = data.minSummaryItemLength;
     throw error;
   }
   return data;

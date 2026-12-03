@@ -669,6 +669,37 @@ html[data-skin="film"] .summary-field.is-pitfall .summary-progress-fill.is-ready
 html[data-skin="film"] .summary-field.is-tip .summary-progress-fill.is-ready {
   background: #52b788;
 }
+html[data-skin="film"] .summary-lane-state { color: #8f8576; }
+html[data-skin="film"] .summary-lane-state.is-ready { color: #86d9ae; }
+html[data-skin="film"] .summary-item + .summary-item { border-top-color: transparent; }
+html[data-skin="film"] .summary-block.is-pitfall .summary-item + .summary-item {
+  border-top-color: rgba(226, 83, 71, 0.14);
+}
+html[data-skin="film"] .summary-block.is-tip .summary-item + .summary-item {
+  border-top-color: rgba(82, 183, 136, 0.14);
+}
+html[data-skin="film"] .summary-item-foot .summary-count { color: #8f8576; }
+html[data-skin="film"] .summary-item-foot .summary-count.is-ready { color: #86d9ae; }
+html[data-skin="film"] .summary-item-delete { color: #8f8576; }
+html[data-skin="film"] .summary-item-delete:hover:not(:disabled) {
+  border-color: rgba(226, 83, 71, 0.3);
+  background: rgba(226, 83, 71, 0.08);
+  color: #f4978e;
+}
+html[data-skin="film"] .summary-add-item {
+  border-color: rgba(255, 244, 224, 0.14);
+  color: #a89f91;
+}
+html[data-skin="film"] .summary-field.is-pitfall .summary-add-item:hover:not(:disabled) {
+  border-color: rgba(226, 83, 71, 0.36);
+  background: rgba(226, 83, 71, 0.06);
+  color: #f4978e;
+}
+html[data-skin="film"] .summary-field.is-tip .summary-add-item:hover:not(:disabled) {
+  border-color: rgba(82, 183, 136, 0.36);
+  background: rgba(82, 183, 136, 0.06);
+  color: #86d9ae;
+}
 
 /* 主页「可复用经验」墙：暖炭黑底衬 + 暗房红绿 */
 html[data-skin="film"] .home-knowledge {
@@ -724,7 +755,7 @@ html[data-skin="film"] .knowledge-lane-empty {
   color: #8f8576;
 }
 html[data-skin="film"] .knowledge-card {
-  padding: 13px 15px 13px 17px;
+  padding: 8px 12px 8px 14px;
   border-radius: 6px;
   border-color: rgba(255, 244, 224, 0.06);
   background: #0e0d0b;
@@ -738,17 +769,21 @@ html[data-skin="film"] .knowledge-card.is-tip {
 html[data-skin="film"] .knowledge-card::before { background: rgba(255, 244, 224, 0.16); }
 html[data-skin="film"] .knowledge-card.is-pitfall::before { background: #e25347; }
 html[data-skin="film"] .knowledge-card.is-tip::before { background: #52b788; }
-html[data-skin="film"] .knowledge-source { color: #ebe4d7; }
+html[data-skin="film"] .knowledge-source { color: #8f8576; }
 html[data-skin="film"] .knowledge-source:hover { color: #f0ca7d; }
 html[data-skin="film"] .knowledge-source:hover .knowledge-source-arrow { color: #f0ca7d; }
+html[data-skin="film"] .knowledge-card-meta,
+html[data-skin="film"] .knowledge-card-meta .knowledge-sep {
+  color: #8f8576;
+}
 html[data-skin="film"] .knowledge-final {
   border-radius: 4px;
-  border-color: rgba(226, 168, 75, 0.36);
-  background: rgba(226, 168, 75, 0.12);
+  border-color: rgba(226, 168, 75, 0.3);
+  background: rgba(226, 168, 75, 0.08);
   color: #f5ce86;
 }
-html[data-skin="film"] .knowledge-time,
-html[data-skin="film"] .knowledge-by {
+html[data-skin="film"] .knowledge-author,
+html[data-skin="film"] .knowledge-time {
   color: #8f8576;
 }
 html[data-skin="film"] .knowledge-copy {
@@ -761,8 +796,8 @@ html[data-skin="film"] .knowledge-copy:hover {
   border-color: rgba(226, 168, 75, 0.42);
   color: #f0ca7d;
 }
-html[data-skin="film"] .knowledge-card.is-pitfall .knowledge-card-body { color: #f8d8d3; }
-html[data-skin="film"] .knowledge-card.is-tip .knowledge-card-body { color: #d8f2e4; }
+html[data-skin="film"] .knowledge-card.is-pitfall .knowledge-card-body { color: #fbe0db; }
+html[data-skin="film"] .knowledge-card.is-tip .knowledge-card-body { color: #dbf7e9; }
 html[data-skin="film"] .knowledge-expand { color: #a89f91; }
 html[data-skin="film"] .knowledge-expand:hover { color: #f0ca7d; }
 html[data-skin="film"] .knowledge-more {
