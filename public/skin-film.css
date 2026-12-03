@@ -604,19 +604,18 @@ html[data-skin="film"] .summary-final-commit:not(:disabled) {
 
 /* 胶片暗房里的红 / 绿阅读块与双输入框 */
 html[data-skin="film"] .summary-block {
-  border-radius: 7px;
-  border-color: rgba(255, 244, 224, 0.08);
+  border: 0;
+  border-radius: 8px;
   background: #0e0d0b;
+  box-shadow: inset 3px 0 0 rgba(255, 244, 224, 0.12);
 }
 html[data-skin="film"] .summary-block.is-pitfall {
-  border-color: rgba(226, 83, 71, 0.24);
-  border-left: 3px solid #e25347;
   background: rgba(226, 83, 71, 0.085);
+  box-shadow: inset 3px 0 0 #e25347;
 }
 html[data-skin="film"] .summary-block.is-tip {
-  border-color: rgba(82, 183, 136, 0.24);
-  border-left: 3px solid #52b788;
   background: rgba(82, 183, 136, 0.085);
+  box-shadow: inset 3px 0 0 #52b788;
 }
 html[data-skin="film"] .summary-block.is-pitfall .summary-block-label { color: #f4978e; }
 html[data-skin="film"] .summary-block.is-tip .summary-block-label { color: #86d9ae; }
@@ -637,17 +636,18 @@ html[data-skin="film"] .summary-legacy-body {
   color: #c9c0b2;
 }
 html[data-skin="film"] .summary-field {
-  border-radius: 7px;
-  border-color: rgba(255, 244, 224, 0.1);
-  background: rgba(255, 246, 232, 0.02);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
-html[data-skin="film"] .summary-field.is-pitfall {
+html[data-skin="film"] .summary-field.is-pitfall .summary-textarea {
   border-color: rgba(226, 83, 71, 0.24);
-  background: rgba(226, 83, 71, 0.055);
+  background: rgba(226, 83, 71, 0.05);
 }
-html[data-skin="film"] .summary-field.is-tip {
+html[data-skin="film"] .summary-field.is-tip .summary-textarea {
   border-color: rgba(82, 183, 136, 0.24);
-  background: rgba(82, 183, 136, 0.055);
+  background: rgba(82, 183, 136, 0.05);
 }
 html[data-skin="film"] .summary-field.is-pitfall .summary-field-label { color: #f4978e; }
 html[data-skin="film"] .summary-field.is-tip .summary-field-label { color: #86d9ae; }
@@ -703,17 +703,19 @@ html[data-skin="film"] .knowledge-filter.active {
   color: #f5ce86;
 }
 html[data-skin="film"] .knowledge-lane {
-  border-radius: 9px;
-  border-color: rgba(255, 244, 224, 0.08);
-  background: #141210;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
-html[data-skin="film"] .knowledge-lane.is-pitfall {
-  border-color: rgba(226, 83, 71, 0.18);
-  background: rgba(226, 83, 71, 0.045);
+html[data-skin="film"] .knowledge-lane-head {
+  border-bottom-color: rgba(255, 244, 224, 0.07);
 }
-html[data-skin="film"] .knowledge-lane.is-tip {
-  border-color: rgba(82, 183, 136, 0.18);
-  background: rgba(82, 183, 136, 0.045);
+html[data-skin="film"] .knowledge-lane.is-pitfall .knowledge-lane-head {
+  border-bottom-color: rgba(226, 83, 71, 0.18);
+}
+html[data-skin="film"] .knowledge-lane.is-tip .knowledge-lane-head {
+  border-bottom-color: rgba(82, 183, 136, 0.18);
 }
 html[data-skin="film"] .knowledge-lane.is-pitfall .knowledge-lane-label { color: #f4978e; }
 html[data-skin="film"] .knowledge-lane.is-tip .knowledge-lane-label { color: #86d9ae; }
@@ -722,16 +724,15 @@ html[data-skin="film"] .knowledge-lane-empty {
   color: #8f8576;
 }
 html[data-skin="film"] .knowledge-card {
+  padding: 13px 15px 13px 17px;
   border-radius: 6px;
-  border-color: rgba(255, 244, 224, 0.08);
+  border-color: rgba(255, 244, 224, 0.06);
   background: #0e0d0b;
 }
 html[data-skin="film"] .knowledge-card.is-pitfall {
-  border-color: rgba(226, 83, 71, 0.2);
   background: rgba(226, 83, 71, 0.06);
 }
 html[data-skin="film"] .knowledge-card.is-tip {
-  border-color: rgba(82, 183, 136, 0.2);
   background: rgba(82, 183, 136, 0.06);
 }
 html[data-skin="film"] .knowledge-card::before { background: rgba(255, 244, 224, 0.16); }

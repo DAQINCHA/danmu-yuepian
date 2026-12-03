@@ -5058,6 +5058,11 @@ function syncSummaryEditorUI(project) {
 
 async function saveSummaryEdit(project, { finalize = false } = {}) {
   if (!project || state.summarySaving) return;
+  // 中文输入法组合态下 input 事件可能滞后，保存前先从实时输入框抓一次值
+  const livePitfalls = dom.projectSummary?.querySelector('[data-summary-field="pitfalls"]')?.value;
+  const liveTips = dom.projectSummary?.querySelector('[data-summary-field="tips"]')?.value;
+  if (typeof livePitfalls === 'string') state.summaryDraftPitfalls = livePitfalls;
+  if (typeof liveTips === 'string') state.summaryDraftTips = liveTips;
   const pitfalls = state.summaryDraftPitfalls;
   const tips = state.summaryDraftTips;
   const pitfallsLen = countSummaryChars(pitfalls);
@@ -5078,21 +5083,38 @@ async function saveSummaryEdit(project, { finalize = false } = {}) {
   state.summarySaving = true;
   syncSummaryEditorUI(project);
   try {
-    if (finalize && state.summaryPendingFinalVideoId) {
-      await api.setProjectFinal(project.id, state.summaryPendingFinalVideoId, {
-        pitfalls,
-        tips,
-        summaryAuthor: state.author,
-      });
-      resetSummaryEditor();
-      await refreshVideos();
+    const shouldFinalize = finalize && Boolean(state.summaryPendingFinalVideoId);
+    const res = shouldFinalize
+      ? await api.setProjectFinal(project.id, state.summaryPendingFinalVideoId, {
+          pitfalls,
+          tips,
+          summaryAuthor: state.author,
+        })
+      : await api.saveProjectSummary(project.id, { pitfalls, tips }, state.author);
+
+    // 服务端还是旧版本时不会返回两栏字段：不能清编辑器，草稿原样留着
+    const savedProject = res?.project;
+    const hasSplitFields = Boolean(savedProject)
+      && Object.prototype.hasOwnProperty.call(savedProject, 'summaryPitfalls')
+      && Object.prototype.hasOwnProperty.call(savedProject, 'summaryTips');
+    if (!hasSplitFields) {
+      state.summarySaving = false;
+      syncSummaryEditorUI(project);
+      toast('保存未生效：服务端仍是旧版本，请先重启服务后再保存（草稿已保留）', true);
+      return;
+    }
+
+    // 先用返回值更新本地项目，任意字数的草稿也能马上稳定显示
+    const index = state.projects.findIndex((p) => p.id === savedProject.id);
+    if (index >= 0) state.projects[index] = savedProject;
+    resetSummaryEditor();
+    await refreshVideos();
+    if (shouldFinalize) {
       toast(exempt ? '已触发彩蛋 · 免除字数限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
+    } else if (exempt) {
+      toast('已触发彩蛋 · 免除字数限制');
     } else {
-      await api.saveProjectSummary(project.id, { pitfalls, tips }, state.author);
-      resetSummaryEditor();
-      await refreshVideos();
-      if (exempt) toast('已触发彩蛋 · 免除字数限制');
-      else toast(pitfalls.trim() || tips.trim() ? '项目总结已保存' : '已清空项目总结');
+      toast(pitfalls.trim() || tips.trim() ? '项目总结已保存' : '已清空项目总结');
     }
   } catch (err) {
     state.summarySaving = false;
