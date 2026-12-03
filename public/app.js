@@ -4766,9 +4766,10 @@ function versionRow(video, version, finalId) {
       }
       const currentProject = projectById(state.libraryProjectId);
       if (!currentProject) return;
-      // 如果右侧总结框正处于编辑态，且草稿已经写满 100 字，顺手一并保存并定稿
+      // 如果右侧总结框正处于编辑态，且草稿已经达到定稿条件，顺手一并保存并定稿
       const editingThis = state.summaryEditingProjectId === currentProject.id;
-      if (editingThis && countSummaryChars(state.summaryDraft) >= MIN_PROJECT_SUMMARY_CHARS) {
+      if (editingThis && isSummaryReady(state.summaryDraft)) {
+        const draftedFree = isSummaryExempt(state.summaryDraft);
         try {
           state.summarySaving = true;
           await api.setProjectFinal(currentProject.id, video.id, {
@@ -4777,15 +4778,14 @@ function versionRow(video, version, finalId) {
           });
           resetSummaryEditor();
           await refreshVideos();
-          toast('项目总结已沉淀，已设为最终版');
+          toast(draftedFree ? '已触发彩蛋 · 免除 100 字限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
         } catch (err) {
           state.summarySaving = false;
           toast(err.message, true);
         }
         return;
       }
-      const savedLen = countSummaryChars(currentProject.summary || '');
-      if (savedLen < MIN_PROJECT_SUMMARY_CHARS) {
+      if (!isSummaryReady(currentProject.summary || '')) {
         openSummaryForFinal(currentProject, video);
         return;
       }
@@ -4851,6 +4851,17 @@ function versionRow(video, version, finalId) {
 function countSummaryChars(text) {
   if (typeof text !== 'string') return 0;
   return Array.from(text.replace(/\s+/g, '')).length;
+}
+
+// 项目总结彩蛋：内容完全匹配 /free 时免除 100 字下限（严格全等，不做 trim / 大小写归一）
+const SUMMARY_FREE_CODE = '/free';
+
+function isSummaryExempt(value) {
+  return typeof value === 'string' && value === SUMMARY_FREE_CODE;
+}
+
+function isSummaryReady(text) {
+  return countSummaryChars(text) >= MIN_PROJECT_SUMMARY_CHARS || isSummaryExempt(text);
 }
 
 function resetSummaryEditor() {
@@ -4923,8 +4934,9 @@ function syncSummaryEditorUI(project) {
   const panel = dom.projectSummary;
   if (!panel || !project) return;
   const len = countSummaryChars(state.summaryDraft);
-  const ready = len >= MIN_PROJECT_SUMMARY_CHARS;
-  const pct = Math.min(100, Math.round((len / MIN_PROJECT_SUMMARY_CHARS) * 100));
+  const exempt = isSummaryExempt(state.summaryDraft);
+  const ready = len >= MIN_PROJECT_SUMMARY_CHARS || exempt;
+  const pct = exempt ? 100 : Math.min(100, Math.round((len / MIN_PROJECT_SUMMARY_CHARS) * 100));
   const pendingFinal = Boolean(state.summaryPendingFinalVideoId);
   const finalized = Boolean(project.finalVideoId);
   const need = Math.max(0, MIN_PROJECT_SUMMARY_CHARS - len);
@@ -4938,7 +4950,11 @@ function syncSummaryEditorUI(project) {
   if (countEl) {
     countEl.classList.toggle('is-ready', ready);
     countEl.classList.toggle('is-warn', !ready && finalized);
-    if (ready) {
+    if (exempt) {
+      countEl.textContent = pendingFinal
+        ? '已触发彩蛋 · 免除 100 字限制，可直接完结定稿'
+        : '已触发彩蛋 · 免除 100 字限制';
+    } else if (ready) {
       countEl.textContent = pendingFinal
         ? `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可以直接完结定稿`
         : `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可直接设为最终版`;
@@ -4968,11 +4984,13 @@ function syncSummaryEditorUI(project) {
 async function saveSummaryEdit(project, { finalize = false } = {}) {
   if (!project || state.summarySaving) return;
   const len = countSummaryChars(state.summaryDraft);
-  if (finalize && len < MIN_PROJECT_SUMMARY_CHARS) {
+  const exempt = isSummaryExempt(state.summaryDraft);
+  const ready = len >= MIN_PROJECT_SUMMARY_CHARS || exempt;
+  if (finalize && !ready) {
     toast(`还差 ${MIN_PROJECT_SUMMARY_CHARS - len} 字才能设为最终版`, true);
     return;
   }
-  if (project.finalVideoId && len < MIN_PROJECT_SUMMARY_CHARS) {
+  if (project.finalVideoId && !ready) {
     toast(`已定稿的项目总结不能少于 ${MIN_PROJECT_SUMMARY_CHARS} 字`, true);
     return;
   }
@@ -4986,12 +5004,13 @@ async function saveSummaryEdit(project, { finalize = false } = {}) {
       });
       resetSummaryEditor();
       await refreshVideos();
-      toast('项目总结已沉淀，已设为最终版');
+      toast(exempt ? '已触发彩蛋 · 免除 100 字限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
     } else {
       await api.saveProjectSummary(project.id, state.summaryDraft, state.author);
       resetSummaryEditor();
       await refreshVideos();
-      toast(len > 0 ? '项目总结已保存' : '已清空项目总结');
+      if (exempt) toast('已触发彩蛋 · 免除 100 字限制');
+      else toast(len > 0 ? '项目总结已保存' : '已清空项目总结');
     }
   } catch (err) {
     state.summarySaving = false;
@@ -5044,10 +5063,12 @@ function renderProjectSummary(project) {
   const editing = state.summaryEditingProjectId === project.id;
   const savedText = typeof project.summary === 'string' ? project.summary : '';
   const savedLen = countSummaryChars(savedText);
+  const savedExempt = isSummaryExempt(savedText);
+  const savedReady = savedLen >= MIN_PROJECT_SUMMARY_CHARS || savedExempt;
   const pendingFinalId = state.summaryPendingFinalVideoId || '';
 
   panel.classList.toggle('is-editing', editing);
-  panel.classList.toggle('is-ready', savedLen >= MIN_PROJECT_SUMMARY_CHARS);
+  panel.classList.toggle('is-ready', savedReady);
   panel.classList.toggle('is-finalized', Boolean(project.finalVideoId));
 
   // SSE 刷新列表时如果用户正在编辑同一个项目，保留输入框和光标，只同步计数与按钮状态
@@ -5078,7 +5099,10 @@ function renderProjectSummary(project) {
     badge.textContent = '编辑中';
   } else if (project.finalVideoId) {
     badge.classList.add('is-final');
-    badge.textContent = `已沉淀 · ${savedLen} 字`;
+    badge.textContent = savedExempt ? '已沉淀 · 免检' : `已沉淀 · ${savedLen} 字`;
+  } else if (savedExempt) {
+    badge.classList.add('is-ready');
+    badge.textContent = '免检 · 可定稿';
   } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
     badge.classList.add('is-ready');
     badge.textContent = `已达标 · ${savedLen} 字`;
@@ -5134,7 +5158,10 @@ function renderProjectSummary(project) {
       rightMeta.className = 'summary-meta-state';
       if (project.finalVideoId) {
         rightMeta.classList.add('is-final');
-        rightMeta.textContent = '已随最终版归档';
+        rightMeta.textContent = savedExempt ? '已随最终版归档 · 免检' : '已随最终版归档';
+      } else if (savedExempt) {
+        rightMeta.classList.add('is-ready');
+        rightMeta.textContent = '免检，可直接设为最终版';
       } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
         rightMeta.classList.add('is-ready');
         rightMeta.textContent = '已满 100 字，可设最终版';
@@ -5231,7 +5258,7 @@ function renderProjectSummary(project) {
       event.preventDefault();
       const latest = projectById(project.id) || project;
       const shouldFinalize = Boolean(state.summaryPendingFinalVideoId)
-        && countSummaryChars(state.summaryDraft) >= MIN_PROJECT_SUMMARY_CHARS;
+        && isSummaryReady(state.summaryDraft);
       saveSummaryEdit(latest, { finalize: shouldFinalize });
     }
   });
