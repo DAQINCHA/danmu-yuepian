@@ -857,9 +857,9 @@ body.author-spotlight .toast { z-index: 100; }
   gap: 4px;
   flex: none;
   height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: calc(var(--r-md) - 2px);
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
   background: none;
   color: #9db8b9;
   font: inherit;
@@ -888,7 +888,7 @@ body.author-spotlight .toast { z-index: 100; }
   padding: 0 14px;
   line-height: 28px;
   border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: calc(var(--r-md) - 2px);
+  border-radius: var(--r-md);
   background: rgba(255, 255, 255, 0.085);
   color: var(--text-strong);
   overflow: hidden;
@@ -5087,8 +5087,8 @@ body.dragging::after {
   }
   .library-crumb button {
     height: 32px;
-    padding: 0 12px;
-    border-radius: calc(var(--r-md) - 2px);
+    padding: 0 18px;
+    border-radius: var(--r-md);
   }
   .library-crumb .crumb-name {
     height: 32px;
