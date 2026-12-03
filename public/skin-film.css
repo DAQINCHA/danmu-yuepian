@@ -350,11 +350,31 @@ html[data-skin="film"] .home-tab.active {
   color: #fce2ab;
   box-shadow: inset 0 1px 0 rgba(255, 235, 194, 0.14);
 }
-html[data-skin="film"] .library-crumb button,
+html[data-skin="film"] .library-crumb {
+  border-radius: 7px;
+  border-color: rgba(255, 244, 224, 0.09);
+  background: #12110f;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-skin="film"] .library-crumb button {
+  border-radius: 5px;
+  color: #9c9284;
+}
+html[data-skin="film"] .library-crumb button:hover {
+  background: rgba(255, 246, 232, 0.06);
+  color: #f2c97d;
+}
+html[data-skin="film"] .library-crumb .crumb-name {
+  border-radius: 5px;
+  border-color: rgba(255, 244, 224, 0.14);
+  background: rgba(255, 246, 232, 0.075);
+  color: #f6efe2;
+}
 html[data-skin="film"] .home-back {
   color: #e2a84b;
 }
-html[data-skin="film"] .library-crumb button:hover,
 html[data-skin="film"] .home-back:hover {
   color: #f5ce86;
 }

@@ -831,32 +831,74 @@ body.author-spotlight .toast { z-index: 100; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 38px;
   gap: 12px;
   margin-bottom: 16px;
 }
 .library-crumb {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+  max-width: 100%;
   min-width: 0;
-  font-size: var(--fs-xl);
+  height: 38px;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--r-md);
+  background: rgba(255, 255, 255, 0.035);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: var(--fs-base);
   font-weight: 650;
 }
 .library-crumb button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
   border: 0;
-  padding: 0;
+  border-radius: calc(var(--r-md) - 2px);
   background: none;
-  color: var(--accent);
+  color: #9db8b9;
   font: inherit;
+  font-size: var(--fs-base);
   font-weight: 650;
   cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.library-crumb button:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-strong);
+}
+.library-crumb .crumb-sep {
+  flex: none;
+  padding: 0 2px;
+  color: var(--text-faint);
+  font-size: 13px;
+  font-weight: 400;
+  user-select: none;
 }
 .library-crumb .crumb-name {
+  display: block;
+  flex: 0 1 auto;
+  height: 30px;
+  min-width: 0;
+  padding: 0 14px;
+  line-height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: calc(var(--r-md) - 2px);
+  background: rgba(255, 255, 255, 0.085);
+  color: var(--text-strong);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.library-crumb .crumb-sep { color: var(--text-faint); font-weight: 400; }
+.library-crumb .lock-chip {
+  flex: none;
+  margin-right: 4px;
+}
 /* 首页的「项目 / 个人」标签，占原来那行静态「项目」标题的位置 */
 .home-nav { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .home-back {
@@ -5038,13 +5080,20 @@ body.dragging::after {
     padding: 5px 10px 5px 8px;
     font-size: var(--fs-sm);
   }
+  .library-crumb {
+    height: 40px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   .library-crumb button {
-    display: inline-flex;
-    align-items: center;
-    min-height: 38px;
-    padding: 0 6px;
-    margin-left: -6px;
-    border-radius: var(--r-sm);
+    height: 32px;
+    padding: 0 12px;
+    border-radius: calc(var(--r-md) - 2px);
+  }
+  .library-crumb .crumb-name {
+    height: 32px;
+    padding: 0 12px;
+    line-height: 30px;
   }
   .home-back {
     display: inline-flex;
