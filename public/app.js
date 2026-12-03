@@ -4312,7 +4312,7 @@ function renderCrumb() {
   dom.homeNav.hidden = true;
   const back = document.createElement('button');
   back.type = 'button';
-  back.textContent = '‹ 项目';
+  back.textContent = '项目';
   back.title = '返回项目列表';
   back.addEventListener('click', () => { go('/'); });
   const sep = document.createElement('span');
