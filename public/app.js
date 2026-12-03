@@ -147,21 +147,25 @@ let siteTitle = '弹幕阅片';
 
 /** 多组 / 多部署：服务端算好「弹幕阅片 · 品牌组」或「弹幕阅片 · danmu2」，这里同步到标签栏和左上角 */
 function applySiteTitle() {
-  api.getConfig().then(({ title }) => {
+  api.getConfig().then(({ groupName, title }) => {
     if (!title) return;
-    siteTitle = title;
+    // 品牌组只在显示层收成「弹幕阅片」，其余组仍带自己的后缀
+    const displayTitle = groupName === '品牌组' || title === '弹幕阅片 · 品牌组'
+      ? '弹幕阅片'
+      : title;
+    siteTitle = displayTitle;
     // 项目页 / 看片页的标题由各自页面设，晚到的站点名别抢回去
-    if (currentRoute() === '/') document.title = title;
+    if (currentRoute() === '/') document.title = displayTitle;
     const brand = document.getElementById('brand-name');
     if (brand) {
-      const sep = title.indexOf(' · ');
+      const sep = displayTitle.indexOf(' · ');
       if (sep > 0) {
         const group = document.createElement('span');
         group.className = 'brand-group';
-        group.textContent = title.slice(sep);
-        brand.replaceChildren(title.slice(0, sep), group);
+        group.textContent = displayTitle.slice(sep);
+        brand.replaceChildren(displayTitle.slice(0, sep), group);
       } else {
-        brand.textContent = title;
+        brand.textContent = displayTitle;
       }
     }
   }).catch(() => {
