@@ -30,6 +30,9 @@ const STORE = {
 
 // 和服务端 config.maxAnnotationSpan 保持一致
 const MAX_ANN_SPAN = 12;
+// 设为最终版前项目总结的最少有效字数（不含空白字符）与上限，与服务端一致
+const MIN_PROJECT_SUMMARY_CHARS = 100;
+const MAX_PROJECT_SUMMARY_CHARS = 5000;
 
 const state = {
   author: (localStorage.getItem(STORE.author) || '').trim(),
@@ -58,6 +61,11 @@ const state = {
   // 片库里正在改名的视频 id 和输入草稿（SSE 刷新列表时保留）
   renameId: null,
   renameDraft: '',
+  // 项目页右侧「项目踩坑与总结」：默认阅读态，仅点击编辑或定稿引导时进入编辑态
+  summaryEditingProjectId: null,
+  summaryDraft: '',
+  summaryPendingFinalVideoId: null,
+  summarySaving: false,
   video: null,
   comments: [],
   annotations: [],
@@ -340,7 +348,7 @@ function cacheDom() {
     'sidebar', 'sidebar-resizer',
     'video-title', 'video-meta', 'tabs', 'list', 'count-all', 'count-comment', 'count-annotation',
     'report-open',
-    'library-modal', 'library-grid', 'library-page', 'library-crumb', 'home-nav', 'home-back', 'home-tabs', 'home-dock', 'project-grid', 'version-list',
+    'library-modal', 'library-grid', 'library-page', 'library-crumb', 'home-nav', 'home-back', 'home-tabs', 'home-dock', 'project-grid', 'project-folder-layout', 'version-list', 'project-summary',
     'library-actions', 'intro-card', 'intro-close',
     'personal-folder-head', 'personal-folder-title', 'personal-folder-rename',
     'upload-modal', 'dropzone', 'file-input', 'title-label', 'title-input', 'upload-project', 'upload-project-select', 'upload-new-project',
@@ -717,6 +725,7 @@ function leaveVideo() {
 function showProjectHome() {
   state.libraryPage = 'home';
   state.libraryProjectId = null;
+  resetSummaryEditor();
   // 回首页时退回文件夹列表，不留在某个人的文件夹或「已定稿」里面
   state.personalUploader = null;
   state.finalFolderOpen = false;
@@ -754,6 +763,7 @@ async function showProjectPage(id) {
       if (location.href !== here) return;
     }
   }
+  if (state.summaryEditingProjectId !== projectId) resetSummaryEditor();
   state.libraryPage = 'project';
   state.libraryProjectId = projectId;
   setDocumentTitle(pageName);
@@ -764,6 +774,7 @@ async function showProjectPage(id) {
 
 async function openVideo(id) {
   if (state.video?.id === id) return;
+  resetSummaryEditor();
   setDocumentTitle('');
   // 片子还在加载时先压暗，直接打开链接不会先闪一屏
   if (!state.author) syncAuthorSpotlight({ focus: true });
@@ -4208,11 +4219,14 @@ function renderLibraryView() {
   if (!dom.libraryPage) return;
   const home = state.libraryPage !== 'project';
   const showProject = !home;
+  const project = state.libraryProjectId ? projectById(state.libraryProjectId) : null;
+  const showSummary = showProject && Boolean(project);
   dom.libraryPage.hidden = false;
   dom.empty.classList.add('library-view');
   dom.projectGrid.hidden = !home;
+  if (dom.projectFolderLayout) dom.projectFolderLayout.hidden = !showProject;
   dom.versionList.hidden = !showProject;
-  const project = state.libraryProjectId ? projectById(state.libraryProjectId) : null;
+  if (dom.projectSummary) dom.projectSummary.hidden = !showSummary;
   renderProjectActions(home ? null : project);
   renderPersonalFolderHead(
     home && state.homeTab === 'personal' ? state.personalUploader : null,
@@ -4229,7 +4243,10 @@ function renderLibraryView() {
     else if (state.finalFolderOpen) renderFinalFolder();
     else renderProjectCards();
   }
-  if (showProject) renderVersionList();
+  if (showProject) {
+    renderVersionList();
+    renderProjectSummary(project);
+  }
 }
 
 /** 项目页右上角三个小图标：锁 / 笔 / 垃圾桶，和首页卡片同一套图标和颜色 */
@@ -4734,14 +4751,53 @@ function versionRow(video, version, finalId) {
     if (!isFinal) finalButton.classList.add('version-hover-btn');
     finalButton.title = isFinal
       ? '取消后这一版就只是普通版本'
-      : '把这一版定为成片，首页卡片会跟着更新';
+      : '把这一版定为成片（需先写满 100 字项目总结）';
     finalButton.addEventListener('click', async (event) => {
       event.stopPropagation();
+      if (isFinal) {
+        try {
+          await api.setProjectFinal(state.libraryProjectId, null);
+          await refreshVideos();
+          toast('已取消最终版');
+        } catch (err) {
+          toast(err.message, true);
+        }
+        return;
+      }
+      const currentProject = projectById(state.libraryProjectId);
+      if (!currentProject) return;
+      // 如果右侧总结框正处于编辑态，且草稿已经写满 100 字，顺手一并保存并定稿
+      const editingThis = state.summaryEditingProjectId === currentProject.id;
+      if (editingThis && countSummaryChars(state.summaryDraft) >= MIN_PROJECT_SUMMARY_CHARS) {
+        try {
+          state.summarySaving = true;
+          await api.setProjectFinal(currentProject.id, video.id, {
+            summary: state.summaryDraft,
+            summaryAuthor: state.author,
+          });
+          resetSummaryEditor();
+          await refreshVideos();
+          toast('项目总结已沉淀，已设为最终版');
+        } catch (err) {
+          state.summarySaving = false;
+          toast(err.message, true);
+        }
+        return;
+      }
+      const savedLen = countSummaryChars(currentProject.summary || '');
+      if (savedLen < MIN_PROJECT_SUMMARY_CHARS) {
+        openSummaryForFinal(currentProject, video);
+        return;
+      }
       try {
-        await api.setProjectFinal(state.libraryProjectId, isFinal ? null : video.id);
+        await api.setProjectFinal(state.libraryProjectId, video.id);
         await refreshVideos();
-        toast(isFinal ? '已取消最终版' : '已设为最终版');
+        toast('已设为最终版');
       } catch (err) {
+        if (err.summaryRequired) {
+          openSummaryForFinal(currentProject, video);
+          return;
+        }
         toast(err.message, true);
       }
     });
@@ -4789,6 +4845,453 @@ function versionRow(video, version, finalId) {
   row.append(cover, main, move);
   if (state.renameId === video.id) row.classList.add('renaming');
   return row;
+}
+
+/** 统计项目总结的有效字数（不含空格与换行），与服务端保持完全一致 */
+function countSummaryChars(text) {
+  if (typeof text !== 'string') return 0;
+  return Array.from(text.replace(/\s+/g, '')).length;
+}
+
+function resetSummaryEditor() {
+  state.summaryEditingProjectId = null;
+  state.summaryDraft = '';
+  state.summaryPendingFinalVideoId = null;
+  state.summarySaving = false;
+  if (dom.projectSummary) {
+    delete dom.projectSummary.dataset.editProjectId;
+    delete dom.projectSummary.dataset.pendingFinalId;
+  }
+}
+
+async function copySummaryText(text) {
+  if (!text) return;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ghost = document.createElement('textarea');
+      ghost.value = text;
+      ghost.setAttribute('readonly', '');
+      ghost.style.position = 'fixed';
+      ghost.style.opacity = '0';
+      document.body.append(ghost);
+      ghost.select();
+      document.execCommand('copy');
+      ghost.remove();
+    }
+    toast('已复制项目总结');
+  } catch {
+    toast('复制失败，请手动选中复制', true);
+  }
+}
+
+function enterSummaryEdit(project, { pendingFinalVideoId = null, focus = true, pulse = false } = {}) {
+  if (!project) return;
+  const alreadyEditing = state.summaryEditingProjectId === project.id;
+  state.summaryEditingProjectId = project.id;
+  if (!alreadyEditing) state.summaryDraft = project.summary || '';
+  state.summaryPendingFinalVideoId = pendingFinalVideoId;
+  renderProjectSummary(project);
+  if (pulse && dom.projectSummary) {
+    dom.projectSummary.classList.remove('is-attention');
+    // 强制回流以重播高亮提示动画
+    void dom.projectSummary.offsetWidth;
+    dom.projectSummary.classList.add('is-attention');
+  }
+  if (focus && dom.projectSummary) {
+    dom.projectSummary.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const textarea = dom.projectSummary.querySelector('.summary-textarea');
+    if (textarea) {
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }
+  }
+}
+
+function openSummaryForFinal(project, video) {
+  if (!project || !video) return;
+  const currentLen = state.summaryEditingProjectId === project.id
+    ? countSummaryChars(state.summaryDraft)
+    : countSummaryChars(project.summary || '');
+  const need = Math.max(0, MIN_PROJECT_SUMMARY_CHARS - currentLen);
+  enterSummaryEdit(project, { pendingFinalVideoId: video.id, focus: true, pulse: true });
+  toast(`定稿前请先沉淀项目总结（还差 ${need} 字），写完可直接设为最终版`);
+}
+
+function syncSummaryEditorUI(project) {
+  const panel = dom.projectSummary;
+  if (!panel || !project) return;
+  const len = countSummaryChars(state.summaryDraft);
+  const ready = len >= MIN_PROJECT_SUMMARY_CHARS;
+  const pct = Math.min(100, Math.round((len / MIN_PROJECT_SUMMARY_CHARS) * 100));
+  const pendingFinal = Boolean(state.summaryPendingFinalVideoId);
+  const finalized = Boolean(project.finalVideoId);
+  const need = Math.max(0, MIN_PROJECT_SUMMARY_CHARS - len);
+
+  const fill = panel.querySelector('.summary-progress-fill');
+  if (fill) {
+    fill.style.width = `${pct}%`;
+    fill.classList.toggle('is-ready', ready);
+  }
+  const countEl = panel.querySelector('.summary-count');
+  if (countEl) {
+    countEl.classList.toggle('is-ready', ready);
+    countEl.classList.toggle('is-warn', !ready && finalized);
+    if (ready) {
+      countEl.textContent = pendingFinal
+        ? `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可以直接完结定稿`
+        : `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可直接设为最终版`;
+    } else if (finalized) {
+      countEl.textContent = `已写 ${len} / ${MIN_PROJECT_SUMMARY_CHARS} 字 · 已定稿项目需保留至少 ${MIN_PROJECT_SUMMARY_CHARS} 字（还差 ${need} 字）`;
+    } else {
+      countEl.textContent = `已写 ${len} / ${MIN_PROJECT_SUMMARY_CHARS} 字 · 还差 ${need} 字可定稿（也可先暂存）`;
+    }
+  }
+
+  const commitBtn = panel.querySelector('[data-summary-action="commit"]');
+  if (commitBtn) {
+    const blocked = state.summarySaving || (pendingFinal ? !ready : (finalized && !ready));
+    commitBtn.disabled = blocked;
+    if (pendingFinal && !ready) commitBtn.title = `还差 ${need} 字即可保存并设为最终版`;
+    else if (finalized && !ready) commitBtn.title = `已定稿项目总结需不少于 ${MIN_PROJECT_SUMMARY_CHARS} 字`;
+    else commitBtn.title = '保存（⌘/Ctrl + Enter）';
+  }
+  const draftBtn = panel.querySelector('[data-summary-action="draft"]');
+  if (draftBtn) {
+    draftBtn.disabled = state.summarySaving || (finalized && !ready);
+  }
+  const cancelBtn = panel.querySelector('[data-summary-action="cancel"]');
+  if (cancelBtn) cancelBtn.disabled = state.summarySaving;
+}
+
+async function saveSummaryEdit(project, { finalize = false } = {}) {
+  if (!project || state.summarySaving) return;
+  const len = countSummaryChars(state.summaryDraft);
+  if (finalize && len < MIN_PROJECT_SUMMARY_CHARS) {
+    toast(`还差 ${MIN_PROJECT_SUMMARY_CHARS - len} 字才能设为最终版`, true);
+    return;
+  }
+  if (project.finalVideoId && len < MIN_PROJECT_SUMMARY_CHARS) {
+    toast(`已定稿的项目总结不能少于 ${MIN_PROJECT_SUMMARY_CHARS} 字`, true);
+    return;
+  }
+  state.summarySaving = true;
+  syncSummaryEditorUI(project);
+  try {
+    if (finalize && state.summaryPendingFinalVideoId) {
+      await api.setProjectFinal(project.id, state.summaryPendingFinalVideoId, {
+        summary: state.summaryDraft,
+        summaryAuthor: state.author,
+      });
+      resetSummaryEditor();
+      await refreshVideos();
+      toast('项目总结已沉淀，已设为最终版');
+    } else {
+      await api.saveProjectSummary(project.id, state.summaryDraft, state.author);
+      resetSummaryEditor();
+      await refreshVideos();
+      toast(len > 0 ? '项目总结已保存' : '已清空项目总结');
+    }
+  } catch (err) {
+    state.summarySaving = false;
+    syncSummaryEditorUI(project);
+    toast(err.message, true);
+  }
+}
+
+async function cancelSummaryEdit(project) {
+  if (!project || state.summarySaving) return;
+  const saved = (project.summary || '').trim();
+  const draft = (state.summaryDraft || '').trim();
+  if (draft !== saved) {
+    const discard = await askConfirm('放弃尚未保存的项目总结修改？');
+    if (!discard) return;
+  }
+  resetSummaryEditor();
+  renderProjectSummary(projectById(project.id) || project);
+}
+
+function buildSummaryNote() {
+  const note = document.createElement('blockquote');
+  note.className = 'summary-note';
+  const lead = document.createElement('strong');
+  lead.className = 'summary-note-lead';
+  lead.textContent = '字数不是目的，留给下一次的好经验才是。';
+  const sub = document.createElement('span');
+  sub.className = 'summary-note-sub';
+  sub.textContent = '把踩过的坑和救过场的巧思记下来，项目完结了，大家的经验才不会跟着散掉。';
+  note.append(lead, sub);
+  return note;
+}
+
+function renderProjectSummary(project) {
+  const panel = dom.projectSummary;
+  if (!panel) return;
+  if (!project) {
+    panel.replaceChildren();
+    delete panel.dataset.editProjectId;
+    delete panel.dataset.pendingFinalId;
+    return;
+  }
+
+  // 如果待定稿的版本在编辑期间被删掉或移出项目，自动清理挂起的定稿目标
+  if (state.summaryPendingFinalVideoId) {
+    const stillHere = videosIn(project.id).some((v) => v.id === state.summaryPendingFinalVideoId);
+    if (!stillHere) state.summaryPendingFinalVideoId = null;
+  }
+
+  const editing = state.summaryEditingProjectId === project.id;
+  const savedText = typeof project.summary === 'string' ? project.summary : '';
+  const savedLen = countSummaryChars(savedText);
+  const pendingFinalId = state.summaryPendingFinalVideoId || '';
+
+  panel.classList.toggle('is-editing', editing);
+  panel.classList.toggle('is-ready', savedLen >= MIN_PROJECT_SUMMARY_CHARS);
+  panel.classList.toggle('is-finalized', Boolean(project.finalVideoId));
+
+  // SSE 刷新列表时如果用户正在编辑同一个项目，保留输入框和光标，只同步计数与按钮状态
+  if (
+    editing
+    && panel.dataset.editProjectId === project.id
+    && panel.dataset.pendingFinalId === pendingFinalId
+    && panel.querySelector('.summary-textarea')
+  ) {
+    syncSummaryEditorUI(project);
+    return;
+  }
+
+  // ── 顶部标题栏 ──
+  const head = document.createElement('div');
+  head.className = 'summary-head';
+
+  const titleGroup = document.createElement('div');
+  titleGroup.className = 'summary-title-group';
+  const heading = document.createElement('h3');
+  heading.className = 'summary-title';
+  heading.textContent = '项目踩坑与总结';
+
+  const badge = document.createElement('span');
+  badge.className = 'summary-badge';
+  if (editing) {
+    badge.classList.add('is-editing');
+    badge.textContent = '编辑中';
+  } else if (project.finalVideoId) {
+    badge.classList.add('is-final');
+    badge.textContent = `已沉淀 · ${savedLen} 字`;
+  } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
+    badge.classList.add('is-ready');
+    badge.textContent = `已达标 · ${savedLen} 字`;
+  } else if (savedLen > 0) {
+    badge.textContent = `${savedLen} / ${MIN_PROJECT_SUMMARY_CHARS} 字`;
+  } else {
+    badge.textContent = '待沉淀';
+  }
+  titleGroup.append(heading, badge);
+
+  const headActions = document.createElement('div');
+  headActions.className = 'summary-head-actions';
+  if (!editing && savedText) {
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn tiny ghost';
+    copyBtn.textContent = '复制';
+    copyBtn.title = '复制项目总结，方便分享或归档';
+    copyBtn.addEventListener('click', () => copySummaryText(savedText));
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn tiny summary-edit-btn';
+    const icon = iconSvg(ICON_PATHS.edit);
+    icon.classList.add('summary-edit-icon');
+    editBtn.append(icon, '编辑');
+    editBtn.title = '切换到编辑态，避免阅读时误触修改';
+    editBtn.addEventListener('click', () => enterSummaryEdit(project, { focus: true }));
+    headActions.append(copyBtn, editBtn);
+  }
+  head.append(titleGroup, headActions);
+
+  if (!editing) {
+    delete panel.dataset.editProjectId;
+    delete panel.dataset.pendingFinalId;
+
+    const readBox = document.createElement('div');
+    readBox.className = 'summary-read';
+
+    if (savedText) {
+      const content = document.createElement('div');
+      content.className = 'summary-content';
+      content.textContent = savedText;
+
+      const meta = document.createElement('div');
+      meta.className = 'summary-meta';
+      const whoWhen = [];
+      if (project.summaryUpdatedBy) whoWhen.push(`由 ${project.summaryUpdatedBy} 记录`);
+      if (project.summaryUpdatedAt) whoWhen.push(relativeTime(project.summaryUpdatedAt));
+      const leftMeta = document.createElement('span');
+      leftMeta.textContent = whoWhen.length ? whoWhen.join(' · ') : `共 ${savedLen} 字`;
+      const rightMeta = document.createElement('span');
+      rightMeta.className = 'summary-meta-state';
+      if (project.finalVideoId) {
+        rightMeta.classList.add('is-final');
+        rightMeta.textContent = '已随最终版归档';
+      } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
+        rightMeta.classList.add('is-ready');
+        rightMeta.textContent = '已满 100 字，可设最终版';
+      } else {
+        rightMeta.textContent = `还差 ${MIN_PROJECT_SUMMARY_CHARS - savedLen} 字可定稿`;
+      }
+      meta.append(leftMeta, rightMeta);
+
+      const colophon = document.createElement('p');
+      colophon.className = 'summary-colophon';
+      colophon.textContent = '字数不是目的，把踩过的坑与巧思留给下一次，才是最好的沉淀。';
+
+      readBox.append(content, meta, colophon);
+      panel.replaceChildren(head, readBox);
+      return;
+    }
+
+    const empty = document.createElement('div');
+    empty.className = 'summary-empty';
+    const hint = document.createElement('p');
+    hint.className = 'summary-empty-hint';
+    hint.textContent = '还没写复盘，趁印象还热乎可以随手记记：';
+    const prompts = document.createElement('ul');
+    prompts.className = 'summary-prompts';
+    for (const line of [
+      '哪处修改返工最多，下次前期怎么提前避开？',
+      '哪个镜头、节奏或声画处理特别出彩，值得复用？',
+      '沟通、素材交接或导出环节踩过什么坑？',
+    ]) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      prompts.append(li);
+    }
+    const cta = document.createElement('button');
+    cta.type = 'button';
+    cta.className = 'btn primary summary-start-btn';
+    cta.textContent = '开始写项目总结';
+    cta.addEventListener('click', () => enterSummaryEdit(project, { focus: true }));
+    const rule = document.createElement('p');
+    rule.className = 'summary-empty-rule';
+    rule.textContent = '设最终版前满 100 字即可，平时可随时暂存草稿';
+    empty.append(hint, prompts, cta, rule);
+    readBox.append(empty);
+
+    panel.replaceChildren(head, buildSummaryNote(), readBox);
+    return;
+  }
+
+  // ── 编辑态 ──
+  panel.dataset.editProjectId = project.id;
+  panel.dataset.pendingFinalId = pendingFinalId;
+
+  const children = [head, buildSummaryNote()];
+
+  if (pendingFinalId) {
+    const list = videosIn(project.id);
+    const targetVideo = list.find((v) => v.id === pendingFinalId);
+    const ver = versionOf(list).get(pendingFinalId);
+    if (targetVideo) {
+      const banner = document.createElement('div');
+      banner.className = 'summary-final-banner';
+      const verTag = ver ? `v${ver} ` : '';
+      banner.textContent = `正准备将 ${verTag}《${targetVideo.title}》设为最终版 · 写满 100 字即可一键完结`;
+      children.push(banner);
+    }
+  }
+
+  const editor = document.createElement('div');
+  editor.className = 'summary-editor';
+
+  const textarea = document.createElement('textarea');
+  textarea.className = 'summary-textarea';
+  textarea.rows = 9;
+  textarea.maxLength = MAX_PROJECT_SUMMARY_CHARS;
+  textarea.value = state.summaryDraft;
+  textarea.placeholder = [
+    '趁热乎记几笔——',
+    '· 哪一处反复修改最耗时，下次怎么提前避坑？',
+    '· 哪个节奏、镜头或调色解法效果很好，值得复用？',
+    '· 素材、沟通或导出环节有什么经验留给团队？',
+  ].join('\n');
+  textarea.setAttribute('aria-label', '项目踩坑与总结');
+  textarea.addEventListener('input', () => {
+    state.summaryDraft = textarea.value;
+    syncSummaryEditorUI(projectById(project.id) || project);
+  });
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      // 编辑总结时不让全局 Esc 误关或失焦丢情绪，由用户明确点「取消」
+      event.stopPropagation();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      const latest = projectById(project.id) || project;
+      const shouldFinalize = Boolean(state.summaryPendingFinalVideoId)
+        && countSummaryChars(state.summaryDraft) >= MIN_PROJECT_SUMMARY_CHARS;
+      saveSummaryEdit(latest, { finalize: shouldFinalize });
+    }
+  });
+
+  const meter = document.createElement('div');
+  meter.className = 'summary-meter';
+  const progress = document.createElement('div');
+  progress.className = 'summary-progress';
+  const fill = document.createElement('div');
+  fill.className = 'summary-progress-fill';
+  progress.append(fill);
+  const countEl = document.createElement('div');
+  countEl.className = 'summary-count';
+  meter.append(progress, countEl);
+
+  const actions = document.createElement('div');
+  actions.className = 'summary-actions';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn tiny ghost';
+  cancelBtn.dataset.summaryAction = 'cancel';
+  cancelBtn.textContent = '取消';
+  cancelBtn.addEventListener('click', () => cancelSummaryEdit(projectById(project.id) || project));
+  actions.append(cancelBtn);
+
+  const spacer = document.createElement('span');
+  spacer.className = 'spacer';
+  actions.append(spacer);
+
+  if (pendingFinalId) {
+    const draftBtn = document.createElement('button');
+    draftBtn.type = 'button';
+    draftBtn.className = 'btn tiny';
+    draftBtn.dataset.summaryAction = 'draft';
+    draftBtn.textContent = '先暂存';
+    draftBtn.title = '先保存当前内容，暂不设最终版';
+    draftBtn.addEventListener('click', () => saveSummaryEdit(projectById(project.id) || project, { finalize: false }));
+
+    const commitBtn = document.createElement('button');
+    commitBtn.type = 'button';
+    commitBtn.className = 'btn tiny primary summary-final-commit';
+    commitBtn.dataset.summaryAction = 'commit';
+    commitBtn.textContent = '保存并设为最终版';
+    commitBtn.addEventListener('click', () => saveSummaryEdit(projectById(project.id) || project, { finalize: true }));
+    actions.append(draftBtn, commitBtn);
+  } else {
+    const commitBtn = document.createElement('button');
+    commitBtn.type = 'button';
+    commitBtn.className = 'btn tiny primary';
+    commitBtn.dataset.summaryAction = 'commit';
+    commitBtn.textContent = '保存总结';
+    commitBtn.addEventListener('click', () => saveSummaryEdit(projectById(project.id) || project, { finalize: false }));
+    actions.append(commitBtn);
+  }
+
+  editor.append(textarea, meter, actions);
+  children.push(editor);
+  panel.replaceChildren(...children);
+  syncSummaryEditorUI(project);
 }
 
 let askSession = null;

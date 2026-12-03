@@ -15,6 +15,9 @@ async function request(method, url, body) {
     if (data.projectName) error.projectName = data.projectName;
     if (data.hint) error.hint = data.hint;
     if (data.remaining !== undefined) error.remaining = data.remaining;
+    if (data.summaryRequired) error.summaryRequired = true;
+    if (data.summaryLength !== undefined) error.summaryLength = data.summaryLength;
+    if (data.minSummaryLength !== undefined) error.minSummaryLength = data.minSummaryLength;
     throw error;
   }
   return data;
@@ -26,8 +29,19 @@ export const api = {
   listProjects: () => request('GET', '/api/projects'),
   createProject: (name, lock) => request('POST', '/api/projects', lock ? { name, ...lock } : { name }),
   renameProject: (id, name) => request('PATCH', `/api/projects/${id}`, { name }),
-  // videoId 为 null 时取消定稿
-  setProjectFinal: (id, videoId) => request('PATCH', `/api/projects/${id}`, { finalVideoId: videoId || null }),
+  // 项目踩坑与总结（单独保存或随定稿一起提交）
+  saveProjectSummary: (id, summary, summaryAuthor) => request('PATCH', `/api/projects/${id}`, {
+    summary,
+    ...(summaryAuthor ? { summaryAuthor } : {}),
+  }),
+  // videoId 为 null 时取消定稿；可选同时提交 summary 一步完成总结+定稿
+  setProjectFinal: (id, videoId, summaryPatch) => request('PATCH', `/api/projects/${id}`, {
+    finalVideoId: videoId || null,
+    ...(summaryPatch && summaryPatch.summary !== undefined ? {
+      summary: summaryPatch.summary,
+      ...(summaryPatch.summaryAuthor ? { summaryAuthor: summaryPatch.summaryAuthor } : {}),
+    } : {}),
+  }),
   // password 传空字符串 = 取消密码；已经上锁时要带 currentPassword
   setProjectPassword: (id, patch) => request('POST', `/api/projects/${id}/password`, patch),
   unlockProject: (id, password) => request('POST', `/api/projects/${id}/unlock`, { password }),
