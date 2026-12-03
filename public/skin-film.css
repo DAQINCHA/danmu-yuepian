@@ -573,12 +573,6 @@ html[data-skin="film"] .summary-final-banner {
   background: rgba(226, 168, 75, 0.14);
   color: #f7d794;
 }
-html[data-skin="film"] .summary-content {
-  border-radius: 7px;
-  border-color: rgba(255, 244, 224, 0.08);
-  background: #0e0d0b;
-  color: #ebe4d7;
-}
 html[data-skin="film"] .summary-colophon,
 html[data-skin="film"] .summary-empty {
   border-top-color: rgba(255, 244, 224, 0.08);
@@ -606,6 +600,184 @@ html[data-skin="film"] .summary-final-commit:not(:disabled) {
   border-color: rgba(242, 201, 125, 0.72);
   background: linear-gradient(180deg, #f0be64, #d99b3a);
   color: #1c1408;
+}
+
+/* 胶片暗房里的红 / 绿阅读块与双输入框 */
+html[data-skin="film"] .summary-block {
+  border-radius: 7px;
+  border-color: rgba(255, 244, 224, 0.08);
+  background: #0e0d0b;
+}
+html[data-skin="film"] .summary-block.is-pitfall {
+  border-color: rgba(226, 83, 71, 0.24);
+  border-left: 3px solid #e25347;
+  background: rgba(226, 83, 71, 0.085);
+}
+html[data-skin="film"] .summary-block.is-tip {
+  border-color: rgba(82, 183, 136, 0.24);
+  border-left: 3px solid #52b788;
+  background: rgba(82, 183, 136, 0.085);
+}
+html[data-skin="film"] .summary-block.is-pitfall .summary-block-label { color: #f4978e; }
+html[data-skin="film"] .summary-block.is-tip .summary-block-label { color: #86d9ae; }
+html[data-skin="film"] .summary-block.is-pitfall .summary-block-body { color: #f8d8d3; }
+html[data-skin="film"] .summary-block.is-tip .summary-block-body { color: #d8f2e4; }
+html[data-skin="film"] .summary-block.is-pitfall .summary-block-body.is-empty,
+html[data-skin="film"] .summary-block.is-tip .summary-block-body.is-empty {
+  color: #8f8576;
+  opacity: 0.72;
+}
+html[data-skin="film"] .summary-legacy {
+  border-top-color: rgba(255, 244, 224, 0.09);
+}
+html[data-skin="film"] .summary-legacy summary { color: #a89f91; }
+html[data-skin="film"] .summary-legacy-body {
+  border-radius: 5px;
+  background: #0e0d0b;
+  color: #c9c0b2;
+}
+html[data-skin="film"] .summary-field {
+  border-radius: 7px;
+  border-color: rgba(255, 244, 224, 0.1);
+  background: rgba(255, 246, 232, 0.02);
+}
+html[data-skin="film"] .summary-field.is-pitfall {
+  border-color: rgba(226, 83, 71, 0.24);
+  background: rgba(226, 83, 71, 0.055);
+}
+html[data-skin="film"] .summary-field.is-tip {
+  border-color: rgba(82, 183, 136, 0.24);
+  background: rgba(82, 183, 136, 0.055);
+}
+html[data-skin="film"] .summary-field.is-pitfall .summary-field-label { color: #f4978e; }
+html[data-skin="film"] .summary-field.is-tip .summary-field-label { color: #86d9ae; }
+html[data-skin="film"] .summary-field.is-pitfall .summary-textarea:focus {
+  border-color: rgba(226, 83, 71, 0.6);
+  box-shadow: 0 0 0 2px rgba(226, 83, 71, 0.16);
+}
+html[data-skin="film"] .summary-field.is-tip .summary-textarea:focus {
+  border-color: rgba(82, 183, 136, 0.6);
+  box-shadow: 0 0 0 2px rgba(82, 183, 136, 0.16);
+}
+html[data-skin="film"] .summary-field.is-pitfall .summary-progress-fill {
+  background: linear-gradient(90deg, rgba(226, 83, 71, 0.5), #e25347);
+}
+html[data-skin="film"] .summary-field.is-tip .summary-progress-fill {
+  background: linear-gradient(90deg, rgba(82, 183, 136, 0.5), #52b788);
+}
+html[data-skin="film"] .summary-field.is-pitfall .summary-progress-fill.is-ready,
+html[data-skin="film"] .summary-field.is-tip .summary-progress-fill.is-ready {
+  background: #52b788;
+}
+
+/* 主页「可复用经验」墙：暖炭黑底衬 + 暗房红绿 */
+html[data-skin="film"] .home-knowledge {
+  border-top-color: rgba(255, 244, 224, 0.08);
+}
+html[data-skin="film"] .knowledge-title {
+  color: #f4ecdd;
+  letter-spacing: 0.02em;
+}
+html[data-skin="film"] .knowledge-badge {
+  border-radius: 4px;
+  border-color: rgba(255, 244, 224, 0.1);
+  background: rgba(255, 246, 232, 0.05);
+  color: #a89f91;
+}
+html[data-skin="film"] .knowledge-sub {
+  color: #8f8576;
+}
+html[data-skin="film"] .knowledge-filter {
+  border-radius: 5px;
+  border-color: rgba(255, 244, 224, 0.11);
+  background: rgba(255, 246, 232, 0.04);
+  color: #a89f91;
+}
+html[data-skin="film"] .knowledge-filter:hover {
+  border-color: rgba(226, 168, 75, 0.42);
+  color: #f0ca7d;
+}
+html[data-skin="film"] .knowledge-filter.active {
+  border-color: rgba(226, 168, 75, 0.5);
+  background: rgba(226, 168, 75, 0.16);
+  color: #f5ce86;
+}
+html[data-skin="film"] .knowledge-lane {
+  border-radius: 9px;
+  border-color: rgba(255, 244, 224, 0.08);
+  background: #141210;
+}
+html[data-skin="film"] .knowledge-lane.is-pitfall {
+  border-color: rgba(226, 83, 71, 0.18);
+  background: rgba(226, 83, 71, 0.045);
+}
+html[data-skin="film"] .knowledge-lane.is-tip {
+  border-color: rgba(82, 183, 136, 0.18);
+  background: rgba(82, 183, 136, 0.045);
+}
+html[data-skin="film"] .knowledge-lane.is-pitfall .knowledge-lane-label { color: #f4978e; }
+html[data-skin="film"] .knowledge-lane.is-tip .knowledge-lane-label { color: #86d9ae; }
+html[data-skin="film"] .knowledge-lane-count,
+html[data-skin="film"] .knowledge-lane-empty {
+  color: #8f8576;
+}
+html[data-skin="film"] .knowledge-card {
+  border-radius: 6px;
+  border-color: rgba(255, 244, 224, 0.08);
+  background: #0e0d0b;
+}
+html[data-skin="film"] .knowledge-card.is-pitfall {
+  border-color: rgba(226, 83, 71, 0.2);
+  background: rgba(226, 83, 71, 0.06);
+}
+html[data-skin="film"] .knowledge-card.is-tip {
+  border-color: rgba(82, 183, 136, 0.2);
+  background: rgba(82, 183, 136, 0.06);
+}
+html[data-skin="film"] .knowledge-card::before { background: rgba(255, 244, 224, 0.16); }
+html[data-skin="film"] .knowledge-card.is-pitfall::before { background: #e25347; }
+html[data-skin="film"] .knowledge-card.is-tip::before { background: #52b788; }
+html[data-skin="film"] .knowledge-source { color: #ebe4d7; }
+html[data-skin="film"] .knowledge-source:hover { color: #f0ca7d; }
+html[data-skin="film"] .knowledge-source:hover .knowledge-source-arrow { color: #f0ca7d; }
+html[data-skin="film"] .knowledge-final {
+  border-radius: 4px;
+  border-color: rgba(226, 168, 75, 0.36);
+  background: rgba(226, 168, 75, 0.12);
+  color: #f5ce86;
+}
+html[data-skin="film"] .knowledge-time,
+html[data-skin="film"] .knowledge-by {
+  color: #8f8576;
+}
+html[data-skin="film"] .knowledge-copy {
+  border-radius: 4px;
+  border-color: rgba(255, 244, 224, 0.14);
+  background: rgba(255, 246, 232, 0.05);
+  color: #a89f91;
+}
+html[data-skin="film"] .knowledge-copy:hover {
+  border-color: rgba(226, 168, 75, 0.42);
+  color: #f0ca7d;
+}
+html[data-skin="film"] .knowledge-card.is-pitfall .knowledge-card-body { color: #f8d8d3; }
+html[data-skin="film"] .knowledge-card.is-tip .knowledge-card-body { color: #d8f2e4; }
+html[data-skin="film"] .knowledge-expand { color: #a89f91; }
+html[data-skin="film"] .knowledge-expand:hover { color: #f0ca7d; }
+html[data-skin="film"] .knowledge-more {
+  border-radius: 5px;
+  border-color: rgba(255, 244, 224, 0.14);
+  background: rgba(255, 246, 232, 0.03);
+  color: #a89f91;
+}
+html[data-skin="film"] .knowledge-more:hover {
+  border-color: rgba(226, 168, 75, 0.42);
+  color: #f0ca7d;
+}
+html[data-skin="film"] .knowledge-empty {
+  border-radius: 6px;
+  border-color: rgba(255, 244, 224, 0.1);
+  color: #8f8576;
 }
 
 /* ── 看片舞台、版本对比、参考线与弹幕 ───────────────────────────────── */

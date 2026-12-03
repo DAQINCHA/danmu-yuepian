@@ -30,9 +30,9 @@ const STORE = {
 
 // 和服务端 config.maxAnnotationSpan 保持一致
 const MAX_ANN_SPAN = 12;
-// 设为最终版前项目总结的最少有效字数（不含空白字符）与上限，与服务端一致
-const MIN_PROJECT_SUMMARY_CHARS = 50;
-const MAX_PROJECT_SUMMARY_CHARS = 5000;
+// 设为最终版前，避坑与经验两栏各自的最少有效字数（不含空白字符）与上限，与服务端一致
+const MIN_SUMMARY_FIELD_CHARS = 30;
+const MAX_SUMMARY_FIELD_CHARS = 3000;
 
 const state = {
   author: (localStorage.getItem(STORE.author) || '').trim(),
@@ -63,9 +63,15 @@ const state = {
   renameDraft: '',
   // 项目页右侧「项目踩坑与总结」：默认阅读态，仅点击编辑或定稿引导时进入编辑态
   summaryEditingProjectId: null,
-  summaryDraft: '',
+  summaryDraftPitfalls: '',
+  summaryDraftTips: '',
   summaryPendingFinalVideoId: null,
   summarySaving: false,
+  // 主页「可复用经验」墙：筛选、展开全文、单栏是否展开全部
+  knowledgeFilter: 'all',
+  knowledgeExpanded: new Set(),
+  knowledgeShowAllPitfalls: false,
+  knowledgeShowAllTips: false,
   video: null,
   comments: [],
   annotations: [],
@@ -352,7 +358,7 @@ function cacheDom() {
     'sidebar', 'sidebar-resizer',
     'video-title', 'video-meta', 'tabs', 'list', 'count-all', 'count-comment', 'count-annotation',
     'report-open',
-    'library-modal', 'library-grid', 'library-page', 'library-crumb', 'home-nav', 'home-back', 'home-tabs', 'home-dock', 'project-grid', 'project-folder-layout', 'version-list', 'project-summary',
+    'library-modal', 'library-grid', 'library-page', 'library-crumb', 'home-nav', 'home-back', 'home-tabs', 'home-dock', 'project-grid', 'home-knowledge', 'project-folder-layout', 'version-list', 'project-summary',
     'library-actions', 'intro-card', 'intro-close',
     'personal-folder-head', 'personal-folder-title', 'personal-folder-rename',
     'upload-modal', 'dropzone', 'file-input', 'title-label', 'title-input', 'upload-project', 'upload-project-select', 'upload-new-project',
@@ -4247,6 +4253,11 @@ function renderLibraryView() {
     else if (state.finalFolderOpen) renderFinalFolder();
     else renderProjectCards();
   }
+  const showKnowledge = home && state.homeTab === 'project' && !state.finalFolderOpen;
+  if (dom.homeKnowledge) {
+    dom.homeKnowledge.hidden = !showKnowledge;
+    if (showKnowledge) renderHomeKnowledge();
+  }
   if (showProject) {
     renderVersionList();
     renderProjectSummary(project);
@@ -4755,7 +4766,7 @@ function versionRow(video, version, finalId) {
     if (!isFinal) finalButton.classList.add('version-hover-btn');
     finalButton.title = isFinal
       ? '取消后这一版就只是普通版本'
-      : `把这一版定为成片（需先写满 ${MIN_PROJECT_SUMMARY_CHARS} 字项目总结）`;
+      : `把这一版定为成片（避坑与经验各需满 ${MIN_SUMMARY_FIELD_CHARS} 字）`;
     finalButton.addEventListener('click', async (event) => {
       event.stopPropagation();
       if (isFinal) {
@@ -4770,26 +4781,28 @@ function versionRow(video, version, finalId) {
       }
       const currentProject = projectById(state.libraryProjectId);
       if (!currentProject) return;
-      // 如果右侧总结框正处于编辑态，且草稿已经达到定稿条件，顺手一并保存并定稿
+      // 如果右侧总结框正处于编辑态，且两栏草稿都已达到定稿条件，顺手一并保存并定稿
       const editingThis = state.summaryEditingProjectId === currentProject.id;
-      if (editingThis && isSummaryReady(state.summaryDraft)) {
-        const draftedFree = isSummaryExempt(state.summaryDraft);
+      if (editingThis && isSummaryFieldsReady(state.summaryDraftPitfalls, state.summaryDraftTips)) {
+        const draftedFree = isSummaryExempt(state.summaryDraftPitfalls) || isSummaryExempt(state.summaryDraftTips);
         try {
           state.summarySaving = true;
           await api.setProjectFinal(currentProject.id, video.id, {
-            summary: state.summaryDraft,
+            pitfalls: state.summaryDraftPitfalls,
+            tips: state.summaryDraftTips,
             summaryAuthor: state.author,
           });
           resetSummaryEditor();
           await refreshVideos();
-          toast(draftedFree ? `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制，已设为最终版` : '项目总结已沉淀，已设为最终版');
+          toast(draftedFree ? '已触发彩蛋 · 免除字数限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
         } catch (err) {
           state.summarySaving = false;
           toast(err.message, true);
         }
         return;
       }
-      if (!isSummaryReady(currentProject.summary || '')) {
+      const fields = projectSummaryFields(currentProject);
+      if (!isSummaryFieldsReady(fields.pitfalls, fields.tips)) {
         openSummaryForFinal(currentProject, video);
         return;
       }
@@ -4857,20 +4870,33 @@ function countSummaryChars(text) {
   return Array.from(text.replace(/\s+/g, '')).length;
 }
 
-// 项目总结彩蛋：内容完全匹配 /free 时免除 50 字下限（严格全等，不做 trim / 大小写归一）
+// 项目总结彩蛋：内容完全匹配 /free 时免除 30 字下限（严格全等，不做 trim / 大小写归一）
 const SUMMARY_FREE_CODE = '/free';
 
 function isSummaryExempt(value) {
   return typeof value === 'string' && value === SUMMARY_FREE_CODE;
 }
 
-function isSummaryReady(text) {
-  return countSummaryChars(text) >= MIN_PROJECT_SUMMARY_CHARS || isSummaryExempt(text);
+/** 项目复盘两栏：避坑 / 经验，legacy 是旧版单字段，只读兜底 */
+function projectSummaryFields(project) {
+  return {
+    pitfalls: typeof project?.summaryPitfalls === 'string' ? project.summaryPitfalls : '',
+    tips: typeof project?.summaryTips === 'string' ? project.summaryTips : '',
+    legacy: typeof project?.summary === 'string' ? project.summary : '',
+  };
+}
+
+/** 两栏都满 30 字（或任一栏命中彩蛋）才算具备定稿条件 */
+function isSummaryFieldsReady(pitfalls, tips) {
+  if (isSummaryExempt(pitfalls) || isSummaryExempt(tips)) return true;
+  return countSummaryChars(pitfalls) >= MIN_SUMMARY_FIELD_CHARS
+    && countSummaryChars(tips) >= MIN_SUMMARY_FIELD_CHARS;
 }
 
 function resetSummaryEditor() {
   state.summaryEditingProjectId = null;
-  state.summaryDraft = '';
+  state.summaryDraftPitfalls = '';
+  state.summaryDraftTips = '';
   state.summaryPendingFinalVideoId = null;
   state.summarySaving = false;
   if (dom.projectSummary) {
@@ -4879,7 +4905,8 @@ function resetSummaryEditor() {
   }
 }
 
-async function copySummaryText(text) {
+/** 复制一段文本；轻提示可定制，复制失败统一提示手动复制 */
+async function copyText(text, message = '已复制项目总结') {
   if (!text) return;
   try {
     if (navigator.clipboard?.writeText) {
@@ -4895,17 +4922,35 @@ async function copySummaryText(text) {
       document.execCommand('copy');
       ghost.remove();
     }
-    toast('已复制项目总结');
+    toast(message);
   } catch {
     toast('复制失败，请手动选中复制', true);
   }
 }
 
-function enterSummaryEdit(project, { pendingFinalVideoId = null, focus = true, pulse = false } = {}) {
+/** 复盘复制文本：按固定标题拼两栏，跳过空项与彩蛋内容 */
+function buildSummaryCopyText(pitfalls, tips) {
+  const parts = [];
+  const pitfallText = typeof pitfalls === 'string' ? pitfalls.trim() : '';
+  const tipText = typeof tips === 'string' ? tips.trim() : '';
+  if (pitfallText && !isSummaryExempt(pitfallText)) {
+    parts.push(`【需要避的坑 / 遇到的问题】\n${pitfallText}`);
+  }
+  if (tipText && !isSummaryExempt(tipText)) {
+    parts.push(`【值得复用的经验 / 技巧】\n${tipText}`);
+  }
+  return parts.join('\n\n');
+}
+
+function enterSummaryEdit(project, { pendingFinalVideoId = null, focus = true, pulse = false, focusField = null } = {}) {
   if (!project) return;
   const alreadyEditing = state.summaryEditingProjectId === project.id;
   state.summaryEditingProjectId = project.id;
-  if (!alreadyEditing) state.summaryDraft = project.summary || '';
+  if (!alreadyEditing) {
+    const fields = projectSummaryFields(project);
+    state.summaryDraftPitfalls = fields.pitfalls;
+    state.summaryDraftTips = fields.tips;
+  }
   state.summaryPendingFinalVideoId = pendingFinalVideoId;
   renderProjectSummary(project);
   if (pulse && dom.projectSummary) {
@@ -4916,70 +4961,96 @@ function enterSummaryEdit(project, { pendingFinalVideoId = null, focus = true, p
   }
   if (focus && dom.projectSummary) {
     dom.projectSummary.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    const textarea = dom.projectSummary.querySelector('.summary-textarea');
-    if (textarea) {
-      textarea.focus();
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    const target = focusField
+      ? dom.projectSummary.querySelector(`[data-summary-field="${focusField}"]`)
+      : dom.projectSummary.querySelector('.summary-textarea');
+    if (target) {
+      target.focus();
+      target.setSelectionRange(target.value.length, target.value.length);
     }
   }
 }
 
+/** 定稿引导：进入编辑态，聚焦第一栏没到 30 字的输入框，并说清各差多少字 */
 function openSummaryForFinal(project, video) {
   if (!project || !video) return;
-  const currentLen = state.summaryEditingProjectId === project.id
-    ? countSummaryChars(state.summaryDraft)
-    : countSummaryChars(project.summary || '');
-  const need = Math.max(0, MIN_PROJECT_SUMMARY_CHARS - currentLen);
-  enterSummaryEdit(project, { pendingFinalVideoId: video.id, focus: true, pulse: true });
-  toast(`定稿前请先沉淀项目总结（还差 ${need} 字），写完可直接设为最终版`);
+  const editingThis = state.summaryEditingProjectId === project.id;
+  const pitfalls = editingThis ? state.summaryDraftPitfalls : projectSummaryFields(project).pitfalls;
+  const tips = editingThis ? state.summaryDraftTips : projectSummaryFields(project).tips;
+  const exempt = isSummaryExempt(pitfalls) || isSummaryExempt(tips);
+  const pitfallsLen = countSummaryChars(pitfalls);
+  const tipsLen = countSummaryChars(tips);
+  const missing = [];
+  if (!exempt && pitfallsLen < MIN_SUMMARY_FIELD_CHARS) {
+    missing.push(`「避坑与问题」还差 ${MIN_SUMMARY_FIELD_CHARS - pitfallsLen} 字`);
+  }
+  if (!exempt && tipsLen < MIN_SUMMARY_FIELD_CHARS) {
+    missing.push(`「可复用经验」还差 ${MIN_SUMMARY_FIELD_CHARS - tipsLen} 字`);
+  }
+  const focusField = !exempt && pitfallsLen < MIN_SUMMARY_FIELD_CHARS ? 'pitfalls' : 'tips';
+  enterSummaryEdit(project, {
+    pendingFinalVideoId: video.id,
+    focus: true,
+    pulse: true,
+    focusField,
+  });
+  toast(`定稿前请先补齐项目总结（${missing.join('、') || '两项各需满 30 字'}），写完可直接设为最终版`);
 }
 
 function syncSummaryEditorUI(project) {
   const panel = dom.projectSummary;
   if (!panel || !project) return;
-  const len = countSummaryChars(state.summaryDraft);
-  const exempt = isSummaryExempt(state.summaryDraft);
-  const ready = len >= MIN_PROJECT_SUMMARY_CHARS || exempt;
-  const pct = exempt ? 100 : Math.min(100, Math.round((len / MIN_PROJECT_SUMMARY_CHARS) * 100));
   const pendingFinal = Boolean(state.summaryPendingFinalVideoId);
   const finalized = Boolean(project.finalVideoId);
-  const need = Math.max(0, MIN_PROJECT_SUMMARY_CHARS - len);
+  const drafts = { pitfalls: state.summaryDraftPitfalls, tips: state.summaryDraftTips };
+  const readyAll = isSummaryFieldsReady(drafts.pitfalls, drafts.tips);
 
-  const fill = panel.querySelector('.summary-progress-fill');
-  if (fill) {
-    fill.style.width = `${pct}%`;
-    fill.classList.toggle('is-ready', ready);
-  }
-  const countEl = panel.querySelector('.summary-count');
-  if (countEl) {
-    countEl.classList.toggle('is-ready', ready);
-    countEl.classList.toggle('is-warn', !ready && finalized);
-    if (exempt) {
-      countEl.textContent = pendingFinal
-        ? `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制，可直接完结定稿`
-        : `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制`;
-    } else if (ready) {
-      countEl.textContent = pendingFinal
-        ? `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可以直接完结定稿`
-        : `已写 ${len} 字 · 已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可直接设为最终版`;
-    } else if (finalized) {
-      countEl.textContent = `已写 ${len} / ${MIN_PROJECT_SUMMARY_CHARS} 字 · 已定稿项目需保留至少 ${MIN_PROJECT_SUMMARY_CHARS} 字（还差 ${need} 字）`;
-    } else {
-      countEl.textContent = `已写 ${len} / ${MIN_PROJECT_SUMMARY_CHARS} 字 · 还差 ${need} 字可定稿（也可先暂存）`;
+  for (const field of ['pitfalls', 'tips']) {
+    const wrap = panel.querySelector(`.summary-field.is-${field === 'pitfalls' ? 'pitfall' : 'tip'}`);
+    const len = countSummaryChars(drafts[field]);
+    const exempt = isSummaryExempt(drafts[field]);
+    const ready = exempt || len >= MIN_SUMMARY_FIELD_CHARS;
+    const pct = exempt ? 100 : Math.min(100, Math.round((len / MIN_SUMMARY_FIELD_CHARS) * 100));
+    if (wrap) {
+      wrap.classList.toggle('is-ready', ready);
+      const fill = wrap.querySelector('.summary-progress-fill');
+      if (fill) {
+        fill.style.width = `${pct}%`;
+        fill.classList.toggle('is-ready', ready);
+      }
+      const countEl = wrap.querySelector('.summary-count');
+      if (countEl) {
+        countEl.classList.toggle('is-ready', ready);
+        countEl.classList.toggle('is-warn', !ready && finalized);
+        if (exempt) {
+          countEl.textContent = '已触发彩蛋 · 免除限制';
+        } else if (ready) {
+          countEl.textContent = `${len} 字 · 已达标`;
+        } else {
+          countEl.textContent = `${len} / ${MIN_SUMMARY_FIELD_CHARS} 字`;
+        }
+      }
     }
   }
 
+  const missing = [];
+  if (!isSummaryExempt(drafts.pitfalls) && !isSummaryExempt(drafts.tips)) {
+    const pitfallsLen = countSummaryChars(drafts.pitfalls);
+    const tipsLen = countSummaryChars(drafts.tips);
+    if (pitfallsLen < MIN_SUMMARY_FIELD_CHARS) missing.push(`「避坑与问题」还差 ${MIN_SUMMARY_FIELD_CHARS - pitfallsLen} 字`);
+    if (tipsLen < MIN_SUMMARY_FIELD_CHARS) missing.push(`「可复用经验」还差 ${MIN_SUMMARY_FIELD_CHARS - tipsLen} 字`);
+  }
   const commitBtn = panel.querySelector('[data-summary-action="commit"]');
   if (commitBtn) {
-    const blocked = state.summarySaving || (pendingFinal ? !ready : (finalized && !ready));
+    const blocked = state.summarySaving || (pendingFinal ? !readyAll : (finalized && !readyAll));
     commitBtn.disabled = blocked;
-    if (pendingFinal && !ready) commitBtn.title = `还差 ${need} 字即可保存并设为最终版`;
-    else if (finalized && !ready) commitBtn.title = `已定稿项目总结需不少于 ${MIN_PROJECT_SUMMARY_CHARS} 字`;
+    if (pendingFinal && !readyAll) commitBtn.title = `补齐后即可保存并设为最终版（${missing.join('、')}）`;
+    else if (finalized && !readyAll) commitBtn.title = `已定稿项目两项总结均需不少于 ${MIN_SUMMARY_FIELD_CHARS} 字`;
     else commitBtn.title = '保存（⌘/Ctrl + Enter）';
   }
   const draftBtn = panel.querySelector('[data-summary-action="draft"]');
   if (draftBtn) {
-    draftBtn.disabled = state.summarySaving || (finalized && !ready);
+    draftBtn.disabled = state.summarySaving || (finalized && !readyAll);
   }
   const cancelBtn = panel.querySelector('[data-summary-action="cancel"]');
   if (cancelBtn) cancelBtn.disabled = state.summarySaving;
@@ -4987,15 +5058,21 @@ function syncSummaryEditorUI(project) {
 
 async function saveSummaryEdit(project, { finalize = false } = {}) {
   if (!project || state.summarySaving) return;
-  const len = countSummaryChars(state.summaryDraft);
-  const exempt = isSummaryExempt(state.summaryDraft);
-  const ready = len >= MIN_PROJECT_SUMMARY_CHARS || exempt;
+  const pitfalls = state.summaryDraftPitfalls;
+  const tips = state.summaryDraftTips;
+  const pitfallsLen = countSummaryChars(pitfalls);
+  const tipsLen = countSummaryChars(tips);
+  const exempt = isSummaryExempt(pitfalls) || isSummaryExempt(tips);
+  const ready = isSummaryFieldsReady(pitfalls, tips);
   if (finalize && !ready) {
-    toast(`还差 ${MIN_PROJECT_SUMMARY_CHARS - len} 字才能设为最终版`, true);
+    const missing = [];
+    if (pitfallsLen < MIN_SUMMARY_FIELD_CHARS) missing.push(`「避坑与问题」还差 ${MIN_SUMMARY_FIELD_CHARS - pitfallsLen} 字`);
+    if (tipsLen < MIN_SUMMARY_FIELD_CHARS) missing.push(`「可复用经验」还差 ${MIN_SUMMARY_FIELD_CHARS - tipsLen} 字`);
+    toast(`还不能设为最终版（${missing.join('、')}）`, true);
     return;
   }
   if (project.finalVideoId && !ready) {
-    toast(`已定稿的项目总结不能少于 ${MIN_PROJECT_SUMMARY_CHARS} 字`, true);
+    toast(`已定稿的项目两项总结均需保留至少 ${MIN_SUMMARY_FIELD_CHARS} 字`, true);
     return;
   }
   state.summarySaving = true;
@@ -5003,18 +5080,19 @@ async function saveSummaryEdit(project, { finalize = false } = {}) {
   try {
     if (finalize && state.summaryPendingFinalVideoId) {
       await api.setProjectFinal(project.id, state.summaryPendingFinalVideoId, {
-        summary: state.summaryDraft,
+        pitfalls,
+        tips,
         summaryAuthor: state.author,
       });
       resetSummaryEditor();
       await refreshVideos();
-      toast(exempt ? `已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制，已设为最终版` : '项目总结已沉淀，已设为最终版');
+      toast(exempt ? '已触发彩蛋 · 免除字数限制，已设为最终版' : '项目总结已沉淀，已设为最终版');
     } else {
-      await api.saveProjectSummary(project.id, state.summaryDraft, state.author);
+      await api.saveProjectSummary(project.id, { pitfalls, tips }, state.author);
       resetSummaryEditor();
       await refreshVideos();
-      if (exempt) toast(`已触发彩蛋 · 免除 ${MIN_PROJECT_SUMMARY_CHARS} 字限制`);
-      else toast(len > 0 ? '项目总结已保存' : '已清空项目总结');
+      if (exempt) toast('已触发彩蛋 · 免除字数限制');
+      else toast(pitfalls.trim() || tips.trim() ? '项目总结已保存' : '已清空项目总结');
     }
   } catch (err) {
     state.summarySaving = false;
@@ -5025,9 +5103,10 @@ async function saveSummaryEdit(project, { finalize = false } = {}) {
 
 async function cancelSummaryEdit(project) {
   if (!project || state.summarySaving) return;
-  const saved = (project.summary || '').trim();
-  const draft = (state.summaryDraft || '').trim();
-  if (draft !== saved) {
+  const fields = projectSummaryFields(project);
+  const changed = (state.summaryDraftPitfalls || '').trim() !== fields.pitfalls.trim()
+    || (state.summaryDraftTips || '').trim() !== fields.tips.trim();
+  if (changed) {
     const discard = await askConfirm('放弃尚未保存的项目总结修改？');
     if (!discard) return;
   }
@@ -5035,17 +5114,81 @@ async function cancelSummaryEdit(project) {
   renderProjectSummary(projectById(project.id) || project);
 }
 
-function buildSummaryNote() {
+function buildSummaryNote(
+  leadText = '字数不是目的，留给下一次的好经验才是。',
+  subText = '把踩过的坑和救过场的巧思分开记下来，项目完结了，大家的经验才不会散掉，还会自动沉淀到主页。',
+) {
   const note = document.createElement('blockquote');
   note.className = 'summary-note';
   const lead = document.createElement('strong');
   lead.className = 'summary-note-lead';
-  lead.textContent = '字数不是目的，留给下一次的好经验才是。';
+  lead.textContent = leadText;
   const sub = document.createElement('span');
   sub.className = 'summary-note-sub';
-  sub.textContent = '把踩过的坑和救过场的巧思记下来，项目完结了，大家的经验才不会跟着散掉。';
+  sub.textContent = subText;
   note.append(lead, sub);
   return note;
+}
+
+/** 一个红 / 绿语义小圆点，标题行和提示行共用 */
+function summaryDot(kind) {
+  const dot = document.createElement('span');
+  const isPitfall = kind === 'pitfall' || kind === 'pitfalls';
+  dot.className = `summary-dot is-${isPitfall ? 'pitfall' : 'tip'}`;
+  return dot;
+}
+
+/** 阅读态的单栏：标签行 + 正文（空则给极淡占位） */
+function buildSummaryBlock(kind, text) {
+  const isPitfall = kind === 'pitfalls';
+  const block = document.createElement('section');
+  block.className = `summary-block is-${isPitfall ? 'pitfall' : 'tip'}`;
+
+  const head = document.createElement('div');
+  head.className = 'summary-block-head';
+  const label = document.createElement('span');
+  label.className = 'summary-block-label';
+  label.append(
+    summaryDot(kind),
+    isPitfall ? '需要避的坑 · 遇到的问题' : '值得复用的经验 · 技巧',
+  );
+  const state = document.createElement('span');
+  state.className = 'summary-block-state';
+  const trimmed = typeof text === 'string' ? text.trim() : '';
+  if (isSummaryExempt(text)) {
+    state.classList.add('is-ready');
+    state.textContent = '免检';
+  } else if (trimmed) {
+    state.textContent = `${countSummaryChars(text)} 字`;
+  } else {
+    state.textContent = '待填写';
+  }
+  head.append(label, state);
+
+  const body = document.createElement('div');
+  body.className = 'summary-block-body';
+  if (trimmed && !isSummaryExempt(text)) {
+    body.textContent = text;
+  } else {
+    body.classList.add('is-empty');
+    body.textContent = isPitfall ? '暂未记录避坑与问题' : '暂未记录可复用经验';
+  }
+
+  block.append(head, body);
+  return block;
+}
+
+/** 旧版单字段总结：安静地折叠在双栏下方 */
+function buildLegacySummary(text) {
+  const details = document.createElement('details');
+  details.className = 'summary-legacy';
+  const summary = document.createElement('summary');
+  summary.textContent = '历史总结（旧版）';
+  const body = document.createElement('div');
+  body.className = 'summary-legacy-body';
+  body.textContent = text;
+  details.append(summary, body);
+  return details;
 }
 
 function renderProjectSummary(project) {
@@ -5065,10 +5208,13 @@ function renderProjectSummary(project) {
   }
 
   const editing = state.summaryEditingProjectId === project.id;
-  const savedText = typeof project.summary === 'string' ? project.summary : '';
-  const savedLen = countSummaryChars(savedText);
-  const savedExempt = isSummaryExempt(savedText);
-  const savedReady = savedLen >= MIN_PROJECT_SUMMARY_CHARS || savedExempt;
+  const fields = projectSummaryFields(project);
+  const savedPitfalls = fields.pitfalls;
+  const savedTips = fields.tips;
+  const savedLegacy = fields.legacy;
+  const savedExempt = isSummaryExempt(savedPitfalls) || isSummaryExempt(savedTips);
+  const savedReady = isSummaryFieldsReady(savedPitfalls, savedTips);
+  const hasContent = Boolean(savedPitfalls.trim() || savedTips.trim() || savedLegacy.trim());
   const pendingFinalId = state.summaryPendingFinalVideoId || '';
 
   panel.classList.toggle('is-editing', editing);
@@ -5103,15 +5249,12 @@ function renderProjectSummary(project) {
     badge.textContent = '编辑中';
   } else if (project.finalVideoId) {
     badge.classList.add('is-final');
-    badge.textContent = savedExempt ? '已沉淀 · 免检' : `已沉淀 · ${savedLen} 字`;
-  } else if (savedExempt) {
+    badge.textContent = savedExempt ? '已沉淀 · 免检' : '已沉淀';
+  } else if (savedReady) {
     badge.classList.add('is-ready');
-    badge.textContent = '免检 · 可定稿';
-  } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
-    badge.classList.add('is-ready');
-    badge.textContent = `已达标 · ${savedLen} 字`;
-  } else if (savedLen > 0) {
-    badge.textContent = `${savedLen} / ${MIN_PROJECT_SUMMARY_CHARS} 字`;
+    badge.textContent = savedExempt ? '免检 · 可定稿' : '已达标 · 可定稿';
+  } else if (hasContent) {
+    badge.textContent = '待补齐';
   } else {
     badge.textContent = '待沉淀';
   }
@@ -5119,13 +5262,17 @@ function renderProjectSummary(project) {
 
   const headActions = document.createElement('div');
   headActions.className = 'summary-head-actions';
-  if (!editing && savedText) {
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'btn tiny ghost';
-    copyBtn.textContent = '复制';
-    copyBtn.title = '复制项目总结，方便分享或归档';
-    copyBtn.addEventListener('click', () => copySummaryText(savedText));
+  if (!editing && hasContent) {
+    const copySource = buildSummaryCopyText(savedPitfalls, savedTips);
+    if (copySource) {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn tiny ghost';
+      copyBtn.textContent = '复制';
+      copyBtn.title = '按红 / 绿两栏格式复制复盘，方便分享或归档';
+      copyBtn.addEventListener('click', () => copyText(copySource, '已复制项目总结'));
+      headActions.append(copyBtn);
+    }
 
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
@@ -5135,7 +5282,7 @@ function renderProjectSummary(project) {
     editBtn.append(icon, '编辑');
     editBtn.title = '切换到编辑态，避免阅读时误触修改';
     editBtn.addEventListener('click', () => enterSummaryEdit(project, { focus: true }));
-    headActions.append(copyBtn, editBtn);
+    headActions.append(editBtn);
   }
   head.append(titleGroup, headActions);
 
@@ -5146,18 +5293,24 @@ function renderProjectSummary(project) {
     const readBox = document.createElement('div');
     readBox.className = 'summary-read';
 
-    if (savedText) {
-      const content = document.createElement('div');
-      content.className = 'summary-content';
-      content.textContent = savedText;
+    if (hasContent) {
+      const hasNewFields = Boolean(savedPitfalls.trim() || savedTips.trim());
+      if (hasNewFields) {
+        readBox.append(
+          buildSummaryBlock('pitfalls', savedPitfalls),
+          buildSummaryBlock('tips', savedTips),
+        );
+      }
+      if (savedLegacy.trim()) readBox.append(buildLegacySummary(savedLegacy));
 
       const meta = document.createElement('div');
       meta.className = 'summary-meta';
       const whoWhen = [];
       if (project.summaryUpdatedBy) whoWhen.push(`由 ${project.summaryUpdatedBy} 记录`);
       if (project.summaryUpdatedAt) whoWhen.push(relativeTime(project.summaryUpdatedAt));
+      const totalLen = countSummaryChars(savedPitfalls) + countSummaryChars(savedTips);
       const leftMeta = document.createElement('span');
-      leftMeta.textContent = whoWhen.length ? whoWhen.join(' · ') : `共 ${savedLen} 字`;
+      leftMeta.textContent = whoWhen.length ? whoWhen.join(' · ') : (totalLen ? `共 ${totalLen} 字` : '');
       const rightMeta = document.createElement('span');
       rightMeta.className = 'summary-meta-state';
       if (project.finalVideoId) {
@@ -5166,39 +5319,46 @@ function renderProjectSummary(project) {
       } else if (savedExempt) {
         rightMeta.classList.add('is-ready');
         rightMeta.textContent = '免检，可直接设为最终版';
-      } else if (savedLen >= MIN_PROJECT_SUMMARY_CHARS) {
+      } else if (savedReady) {
         rightMeta.classList.add('is-ready');
-        rightMeta.textContent = `已满 ${MIN_PROJECT_SUMMARY_CHARS} 字，可设最终版`;
+        rightMeta.textContent = '两项已达标，可设最终版';
       } else {
-        rightMeta.textContent = `还差 ${MIN_PROJECT_SUMMARY_CHARS - savedLen} 字可定稿`;
+        rightMeta.textContent = `定稿前两项各需满 ${MIN_SUMMARY_FIELD_CHARS} 字`;
       }
       meta.append(leftMeta, rightMeta);
 
-      const colophon = document.createElement('p');
-      colophon.className = 'summary-colophon';
-      colophon.textContent = '字数不是目的，把踩过的坑与巧思留给下一次，才是最好的沉淀。';
+      if (!hasNewFields) {
+        const legacyTip = document.createElement('p');
+        legacyTip.className = 'summary-empty-rule';
+        legacyTip.textContent = '新版把复盘拆成「避坑」和「经验」两栏，点右上角「编辑」即可分开补写。';
+        readBox.append(meta, legacyTip);
+      } else {
+        const colophon = document.createElement('p');
+        colophon.className = 'summary-colophon';
+        colophon.textContent = '字数不是目的，把踩过的坑和好经验留给下一次，才是最好的沉淀。';
+        readBox.append(meta, colophon);
+      }
 
-      readBox.append(content, meta, colophon);
       panel.replaceChildren(head, readBox);
       return;
     }
 
+    // 全空阅读态：一条轻引语 + 红绿两行提示，不给大块空白
     const empty = document.createElement('div');
     empty.className = 'summary-empty';
-    const hint = document.createElement('p');
-    hint.className = 'summary-empty-hint';
-    hint.textContent = '还没写复盘，趁印象还热乎可以随手记记：';
-    const prompts = document.createElement('ul');
-    prompts.className = 'summary-prompts';
-    for (const line of [
-      '哪处修改返工最多，下次前期怎么提前避开？',
-      '哪个镜头、节奏或声画处理特别出彩，值得复用？',
-      '沟通、素材交接或导出环节踩过什么坑？',
+
+    const hints = document.createElement('div');
+    hints.className = 'summary-empty-hints';
+    for (const [kind, text] of [
+      ['pitfalls', '避坑与问题：哪处返工最多、素材/沟通/导出踩过什么坑？'],
+      ['tips', '经验与技巧：哪个镜头、节奏、调色或流程值得下次复用？'],
     ]) {
-      const li = document.createElement('li');
-      li.textContent = line;
-      prompts.append(li);
+      const line = document.createElement('p');
+      line.className = `summary-empty-hint is-${kind === 'pitfalls' ? 'pitfall' : 'tip'}`;
+      line.append(summaryDot(kind), text);
+      hints.append(line);
     }
+
     const cta = document.createElement('button');
     cta.type = 'button';
     cta.className = 'btn primary summary-start-btn';
@@ -5206,11 +5366,11 @@ function renderProjectSummary(project) {
     cta.addEventListener('click', () => enterSummaryEdit(project, { focus: true }));
     const rule = document.createElement('p');
     rule.className = 'summary-empty-rule';
-    rule.textContent = `设最终版前满 ${MIN_PROJECT_SUMMARY_CHARS} 字即可，平时可随时暂存草稿`;
-    empty.append(hint, prompts, cta, rule);
-    readBox.append(empty);
+    rule.textContent = `两项各满 ${MIN_SUMMARY_FIELD_CHARS} 字即可设最终版，平时可随时暂存草稿`;
+    empty.append(hints, cta, rule);
 
     panel.replaceChildren(head, buildSummaryNote(), readBox);
+    readBox.append(empty);
     return;
   }
 
@@ -5228,7 +5388,7 @@ function renderProjectSummary(project) {
       const banner = document.createElement('div');
       banner.className = 'summary-final-banner';
       const verTag = ver ? `v${ver} ` : '';
-      banner.textContent = `正准备将 ${verTag}《${targetVideo.title}》设为最终版 · 写满 ${MIN_PROJECT_SUMMARY_CHARS} 字即可一键完结`;
+      banner.textContent = `正准备将 ${verTag}《${targetVideo.title}》设为最终版 · 两项各写满 ${MIN_SUMMARY_FIELD_CHARS} 字即可一键完结`;
       children.push(banner);
     }
   }
@@ -5236,47 +5396,30 @@ function renderProjectSummary(project) {
   const editor = document.createElement('div');
   editor.className = 'summary-editor';
 
-  const textarea = document.createElement('textarea');
-  textarea.className = 'summary-textarea';
-  textarea.rows = 9;
-  textarea.maxLength = MAX_PROJECT_SUMMARY_CHARS;
-  textarea.value = state.summaryDraft;
-  textarea.placeholder = [
-    '趁热乎记几笔——',
-    '· 哪一处反复修改最耗时，下次怎么提前避坑？',
-    '· 哪个节奏、镜头或调色解法效果很好，值得复用？',
-    '· 素材、沟通或导出环节有什么经验留给团队？',
-  ].join('\n');
-  textarea.setAttribute('aria-label', '项目踩坑与总结');
-  textarea.addEventListener('input', () => {
-    state.summaryDraft = textarea.value;
-    syncSummaryEditorUI(projectById(project.id) || project);
-  });
-  textarea.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      // 编辑总结时不让全局 Esc 误关或失焦丢情绪，由用户明确点「取消」
-      event.stopPropagation();
-      return;
-    }
-    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-      event.preventDefault();
-      const latest = projectById(project.id) || project;
-      const shouldFinalize = Boolean(state.summaryPendingFinalVideoId)
-        && isSummaryReady(state.summaryDraft);
-      saveSummaryEdit(latest, { finalize: shouldFinalize });
-    }
-  });
-
-  const meter = document.createElement('div');
-  meter.className = 'summary-meter';
-  const progress = document.createElement('div');
-  progress.className = 'summary-progress';
-  const fill = document.createElement('div');
-  fill.className = 'summary-progress-fill';
-  progress.append(fill);
-  const countEl = document.createElement('div');
-  countEl.className = 'summary-count';
-  meter.append(progress, countEl);
+  editor.append(
+    buildSummaryField(project, {
+      field: 'pitfalls',
+      kind: 'pitfall',
+      label: '需要避的坑 · 遇到的问题',
+      aria: '避坑与问题',
+      placeholder: [
+        '哪些坑值得下次提前避开——',
+        '· 哪一处反复修改最耗时，问题出在前期的哪里？',
+        '· 素材、沟通或导出环节踩过什么坑？',
+      ].join('\n'),
+    }),
+    buildSummaryField(project, {
+      field: 'tips',
+      kind: 'tip',
+      label: '值得复用的经验 · 技巧',
+      aria: '可复用经验与技巧',
+      placeholder: [
+        '哪些做法下次还想再用——',
+        '· 哪个节奏、镜头或调色解法效果很好？',
+        '· 流程上有什么省时间的小技巧值得留给团队？',
+      ].join('\n'),
+    }),
+  );
 
   const actions = document.createElement('div');
   actions.className = 'summary-actions';
@@ -5319,10 +5462,304 @@ function renderProjectSummary(project) {
     actions.append(commitBtn);
   }
 
-  editor.append(textarea, meter, actions);
+  editor.append(actions);
   children.push(editor);
   panel.replaceChildren(...children);
   syncSummaryEditorUI(project);
+}
+
+/** 编辑态里的单个输入框：语义圆点标题 + 实时字数 + 细进度条 */
+function buildSummaryField(project, cfg) {
+  const wrap = document.createElement('div');
+  wrap.className = `summary-field is-${cfg.kind}`;
+
+  const headEl = document.createElement('div');
+  headEl.className = 'summary-field-head';
+  const label = document.createElement('span');
+  label.className = 'summary-field-label';
+  label.append(summaryDot(cfg.field), cfg.label);
+  const count = document.createElement('span');
+  count.className = 'summary-count';
+  headEl.append(label, count);
+
+  const textarea = document.createElement('textarea');
+  textarea.className = 'summary-textarea';
+  textarea.dataset.summaryField = cfg.field;
+  textarea.rows = 5;
+  textarea.maxLength = MAX_SUMMARY_FIELD_CHARS;
+  textarea.value = cfg.field === 'pitfalls' ? state.summaryDraftPitfalls : state.summaryDraftTips;
+  textarea.placeholder = cfg.placeholder;
+  textarea.setAttribute('aria-label', cfg.aria);
+  textarea.addEventListener('input', () => {
+    if (cfg.field === 'pitfalls') state.summaryDraftPitfalls = textarea.value;
+    else state.summaryDraftTips = textarea.value;
+    syncSummaryEditorUI(projectById(project.id) || project);
+  });
+  textarea.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      // 编辑总结时不让全局 Esc 误关或失焦丢情绪，由用户明确点「取消」
+      event.stopPropagation();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      const latest = projectById(project.id) || project;
+      const shouldFinalize = Boolean(state.summaryPendingFinalVideoId)
+        && isSummaryFieldsReady(state.summaryDraftPitfalls, state.summaryDraftTips);
+      saveSummaryEdit(latest, { finalize: shouldFinalize });
+    }
+  });
+
+  const meter = document.createElement('div');
+  meter.className = 'summary-meter';
+  const progress = document.createElement('div');
+  progress.className = 'summary-progress';
+  const fill = document.createElement('div');
+  fill.className = 'summary-progress-fill';
+  progress.append(fill);
+  meter.append(progress);
+
+  wrap.append(headEl, textarea, meter);
+  return wrap;
+}
+
+/* ── 主页常驻「可复用经验」墙 ────────────────────────────────────── */
+
+/** 主页知识墙：汇总全站未锁定项目的避坑（红）与经验（绿） */
+function renderHomeKnowledge() {
+  const box = dom.homeKnowledge;
+  if (!box) return;
+
+  const pitfalls = [];
+  const tips = [];
+  for (const project of state.projects) {
+    // 加锁未解锁的项目绝不外泄；/free 只做免检暗号，同样不上墙
+    if (project.locked) continue;
+    const fields = projectSummaryFields(project);
+    const pitfallText = fields.pitfalls.trim();
+    const tipText = fields.tips.trim();
+    const at = project.summaryUpdatedAt || project.finalAt || project.latestAt || project.createdAt || 0;
+    if (pitfallText && !isSummaryExempt(pitfallText)) {
+      pitfalls.push({ key: `pitfall:${project.id}`, kind: 'pitfall', text: pitfallText, project, at });
+    }
+    if (tipText && !isSummaryExempt(tipText)) {
+      tips.push({ key: `tip:${project.id}`, kind: 'tip', text: tipText, project, at });
+    }
+  }
+  pitfalls.sort((a, b) => b.at - a.at);
+  tips.sort((a, b) => b.at - a.at);
+
+  const head = document.createElement('div');
+  head.className = 'knowledge-head';
+
+  const titleGroup = document.createElement('div');
+  titleGroup.className = 'knowledge-title-group';
+  const titleLine = document.createElement('div');
+  titleLine.className = 'knowledge-title-line';
+  const heading = document.createElement('h3');
+  heading.className = 'knowledge-title';
+  heading.textContent = '可复用经验';
+  const badge = document.createElement('span');
+  badge.className = 'knowledge-badge';
+  badge.textContent = pitfalls.length || tips.length
+    ? `避坑 ${pitfalls.length} · 经验 ${tips.length}`
+    : '待沉淀';
+  titleLine.append(heading, badge);
+  const sub = document.createElement('p');
+  sub.className = 'knowledge-sub';
+  sub.textContent = '每个项目踩过的坑与好技巧，自动汇总在这里供随时查阅';
+  titleGroup.append(titleLine, sub);
+
+  const filters = document.createElement('div');
+  filters.className = 'knowledge-filters';
+  for (const [value, label, kind] of [
+    ['all', '全部', null],
+    ['pitfall', '避坑与问题', 'pitfall'],
+    ['tip', '经验与技巧', 'tip'],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'knowledge-filter';
+    if (state.knowledgeFilter === value) button.classList.add('active');
+    if (kind) button.append(summaryDot(kind));
+    button.append(label);
+    button.addEventListener('click', () => {
+      if (state.knowledgeFilter === value) return;
+      state.knowledgeFilter = value;
+      renderHomeKnowledge();
+    });
+    filters.append(button);
+  }
+  head.append(titleGroup, filters);
+
+  const body = document.createElement('div');
+  body.className = 'knowledge-body';
+
+  if (!pitfalls.length && !tips.length) {
+    const empty = document.createElement('div');
+    empty.className = 'knowledge-empty';
+    empty.append(
+      summaryDot('pitfalls'),
+      summaryDot('tips'),
+      '还没有沉淀项目经验——进入任意项目在右侧写下避坑与技巧，就会自动常驻汇总到这里。',
+    );
+    body.append(empty);
+  } else if (state.knowledgeFilter === 'all') {
+    const columns = document.createElement('div');
+    columns.className = 'knowledge-columns';
+    columns.append(
+      buildKnowledgeLane('pitfall', pitfalls),
+      buildKnowledgeLane('tip', tips),
+    );
+    body.append(columns);
+  } else {
+    const kind = state.knowledgeFilter;
+    const items = kind === 'pitfall' ? pitfalls : tips;
+    const grid = document.createElement('div');
+    grid.className = 'knowledge-grid';
+    const showAll = kind === 'pitfall' ? state.knowledgeShowAllPitfalls : state.knowledgeShowAllTips;
+    const visible = showAll ? items : items.slice(0, 6);
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.className = 'knowledge-lane-empty';
+      empty.textContent = kind === 'pitfall' ? '还没有避坑记录，先进项目写几笔' : '还没有经验记录，先进项目写几笔';
+      grid.append(empty);
+    }
+    for (const item of visible) grid.append(buildKnowledgeCard(item));
+    if (items.length > 6) grid.append(buildKnowledgeMoreButton(kind, items, showAll));
+    body.append(grid);
+  }
+
+  box.replaceChildren(head, body);
+}
+
+function buildKnowledgeLane(kind, items) {
+  const isPitfall = kind === 'pitfall';
+  const lane = document.createElement('section');
+  lane.className = `knowledge-lane is-${kind}`;
+
+  const head = document.createElement('div');
+  head.className = 'knowledge-lane-head';
+  const label = document.createElement('span');
+  label.className = 'knowledge-lane-label';
+  label.append(
+    summaryDot(kind === 'pitfall' ? 'pitfalls' : 'tips'),
+    isPitfall ? '需要避的坑 · 遇到的问题' : '值得复用的经验 · 技巧',
+  );
+  const count = document.createElement('span');
+  count.className = 'knowledge-lane-count';
+  count.textContent = items.length ? `${items.length} 条` : '暂无';
+  head.append(label, count);
+  lane.append(head);
+
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'knowledge-lane-empty';
+    empty.textContent = isPitfall ? '还没有避坑记录，先进项目写几笔' : '还没有经验记录，先进项目写几笔';
+    lane.append(empty);
+    return lane;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'knowledge-list';
+  const showAll = isPitfall ? state.knowledgeShowAllPitfalls : state.knowledgeShowAllTips;
+  for (const item of (showAll ? items : items.slice(0, 6))) {
+    list.append(buildKnowledgeCard(item));
+  }
+  lane.append(list);
+  if (items.length > 6) lane.append(buildKnowledgeMoreButton(kind, items, showAll));
+  return lane;
+}
+
+/** 「查看其余 N 条 / 收起」：单栏双列与筛选网格共用一个开关 */
+function buildKnowledgeMoreButton(kind, items, showAll) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'knowledge-more';
+  button.textContent = showAll ? '收起' : `查看其余 ${items.length - 6} 条`;
+  button.addEventListener('click', () => {
+    if (kind === 'pitfall') state.knowledgeShowAllPitfalls = !showAll;
+    else state.knowledgeShowAllTips = !showAll;
+    renderHomeKnowledge();
+  });
+  return button;
+}
+
+function buildKnowledgeCard(item) {
+  const project = item.project;
+  const card = document.createElement('article');
+  card.className = `knowledge-card is-${item.kind}`;
+
+  const top = document.createElement('div');
+  top.className = 'knowledge-card-top';
+
+  const sourceWrap = document.createElement('div');
+  sourceWrap.className = 'knowledge-source-wrap';
+  const source = document.createElement('button');
+  source.type = 'button';
+  source.className = 'knowledge-source';
+  source.title = `进入项目：${project.name}`;
+  source.textContent = project.name;
+  const arrow = document.createElement('span');
+  arrow.className = 'knowledge-source-arrow';
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '›';
+  source.append(arrow);
+  source.addEventListener('click', () => go(`/p/${project.id}`));
+  sourceWrap.append(source);
+  if (project.finalVideoId) {
+    const finalTag = document.createElement('span');
+    finalTag.className = 'knowledge-final';
+    finalTag.textContent = '已定稿';
+    sourceWrap.append(finalTag);
+  }
+
+  const right = document.createElement('div');
+  right.className = 'knowledge-card-right';
+  const time = document.createElement('span');
+  time.className = 'knowledge-time';
+  time.textContent = relativeTime(item.at);
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'knowledge-copy';
+  copyBtn.textContent = '复制';
+  copyBtn.title = '复制这条经验';
+  copyBtn.addEventListener('click', () => copyText(item.text, '已复制这条经验'));
+  right.append(time, copyBtn);
+
+  top.append(sourceWrap, right);
+
+  const bodyText = document.createElement('div');
+  bodyText.className = 'knowledge-card-body';
+  bodyText.textContent = item.text;
+  const isLong = Array.from(item.text).length > 130 || (item.text.match(/\n/g) || []).length > 4;
+  const expanded = state.knowledgeExpanded.has(item.key);
+  if (isLong && !expanded) bodyText.classList.add('is-clamped');
+  if (isLong && expanded) bodyText.classList.add('is-expanded');
+
+  card.append(top, bodyText);
+
+  if (isLong) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'knowledge-expand';
+    toggle.textContent = expanded ? '收起' : '展开全文';
+    toggle.addEventListener('click', () => {
+      if (state.knowledgeExpanded.has(item.key)) state.knowledgeExpanded.delete(item.key);
+      else state.knowledgeExpanded.add(item.key);
+      renderHomeKnowledge();
+    });
+    card.append(toggle);
+  }
+
+  if (project.summaryUpdatedBy) {
+    const by = document.createElement('p');
+    by.className = 'knowledge-by';
+    by.textContent = `由 ${project.summaryUpdatedBy} 记录`;
+    card.append(by);
+  }
+
+  return card;
 }
 
 let askSession = null;

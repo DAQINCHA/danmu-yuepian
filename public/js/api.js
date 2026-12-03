@@ -16,8 +16,9 @@ async function request(method, url, body) {
     if (data.hint) error.hint = data.hint;
     if (data.remaining !== undefined) error.remaining = data.remaining;
     if (data.summaryRequired) error.summaryRequired = true;
-    if (data.summaryLength !== undefined) error.summaryLength = data.summaryLength;
-    if (data.minSummaryLength !== undefined) error.minSummaryLength = data.minSummaryLength;
+    if (data.minSummaryFieldLength !== undefined) error.minSummaryFieldLength = data.minSummaryFieldLength;
+    if (data.pitfallsLength !== undefined) error.pitfallsLength = data.pitfallsLength;
+    if (data.tipsLength !== undefined) error.tipsLength = data.tipsLength;
     throw error;
   }
   return data;
@@ -29,16 +30,18 @@ export const api = {
   listProjects: () => request('GET', '/api/projects'),
   createProject: (name, lock) => request('POST', '/api/projects', lock ? { name, ...lock } : { name }),
   renameProject: (id, name) => request('PATCH', `/api/projects/${id}`, { name }),
-  // 项目踩坑与总结（单独保存或随定稿一起提交）
-  saveProjectSummary: (id, summary, summaryAuthor) => request('PATCH', `/api/projects/${id}`, {
-    summary,
+  // 项目踩坑与总结（避坑 / 经验两栏，单独保存或随定稿一起提交）
+  saveProjectSummary: (id, { pitfalls, tips } = {}, summaryAuthor) => request('PATCH', `/api/projects/${id}`, {
+    summaryPitfalls: pitfalls,
+    summaryTips: tips,
     ...(summaryAuthor ? { summaryAuthor } : {}),
   }),
-  // videoId 为 null 时取消定稿；可选同时提交 summary 一步完成总结+定稿
+  // videoId 为 null 时取消定稿；可选同时提交两栏总结一步完成沉淀+定稿
   setProjectFinal: (id, videoId, summaryPatch) => request('PATCH', `/api/projects/${id}`, {
     finalVideoId: videoId || null,
-    ...(summaryPatch && summaryPatch.summary !== undefined ? {
-      summary: summaryPatch.summary,
+    ...(summaryPatch && (summaryPatch.pitfalls !== undefined || summaryPatch.tips !== undefined) ? {
+      summaryPitfalls: summaryPatch.pitfalls,
+      summaryTips: summaryPatch.tips,
       ...(summaryPatch.summaryAuthor ? { summaryAuthor: summaryPatch.summaryAuthor } : {}),
     } : {}),
   }),
