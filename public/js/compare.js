@@ -29,6 +29,7 @@ export function createCompareController({
   getSiblings,
   getCurrentVideo,
   getFps,
+  resolveVideoUrl,
   onLayoutChange,
   onActiveChange,
   notify,
@@ -42,6 +43,14 @@ export function createCompareController({
   let targetVideo = null;
   let dragging = false;
   let lastHardSync = 0;
+  let slaveBlobHandle = null;
+  let slaveLoadEpoch = 0;
+
+  function releaseSlaveBlob() {
+    if (!slaveBlobHandle) return;
+    slaveBlobHandle.revoke();
+    slaveBlobHandle = null;
+  }
 
   function fps() {
     return getFps?.() || 25;
@@ -174,13 +183,31 @@ export function createCompareController({
     }
   }
 
-  function loadSlave(video) {
+  async function loadSlave(video) {
+    const epoch = ++slaveLoadEpoch;
+    releaseSlaveBlob();
     targetVideo = video;
     offsetFrames = 0;
     updateOffsetUI();
     syncBadges();
     if (!video) return;
-    slaveVideo.src = `/api/videos/${video.id}/file`;
+
+    let src = `/api/videos/${video.id}/file`;
+    if (resolveVideoUrl) {
+      try {
+        const handle = await resolveVideoUrl(video);
+        if (epoch !== slaveLoadEpoch || !active || targetVideo?.id !== video.id) {
+          handle?.revoke();
+          return;
+        }
+        if (handle?.url) {
+          slaveBlobHandle = handle;
+          src = handle.url;
+        }
+      } catch {}
+    }
+
+    slaveVideo.src = src;
     slaveVideo.load();
     slaveVideo.playbackRate = masterVideo.playbackRate || 1;
     applyAudioRouting();
@@ -264,6 +291,8 @@ export function createCompareController({
 
   function close() {
     if (!active) return;
+    slaveLoadEpoch += 1;
+    releaseSlaveBlob();
     active = false;
     targetVideo = null;
     offsetFrames = 0;

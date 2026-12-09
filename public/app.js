@@ -10,6 +10,7 @@ import { createTimelineHeatmap, createTimelinePreview } from './js/timeline-fx.j
 import { createTimelineWaveform } from './js/waveform.js';
 import { createCompareController } from './js/compare.js';
 import { createNoticeController } from './js/notice.js';
+import { createVideoCache } from './js/video-cache.js';
 
 const $ = (id) => document.getElementById(id);
 const DRAW_COLORS = ['#ff5a4d', '#ffd166', '#4ec9a0', '#8ab4ff'];
@@ -76,6 +77,8 @@ const state = {
   knowledgeShowAllPitfalls: false,
   knowledgeShowAllTips: false,
   video: null,
+  videoLocalCached: false,
+  cacheProgress: 0,
   serverMedia: { enabled: false, hwaccel: 'none' },
   comments: [],
   annotations: [],
@@ -128,6 +131,10 @@ let waveform;
 let timelinePreview;
 let reportView;
 let notice;
+let videoCache;
+let mainBlobHandle = null;
+let openEpoch = 0;
+let autoCacheTimer = 0;
 let tickRaf = 0;
 
 /* ── 启动 ─────────────────────────────────────────────────────────── */
@@ -202,6 +209,7 @@ function boot() {
   annView = createAnnotationView(dom.annLayer);
   pad = createDrawPad(dom.drawLayer, { onChange: () => refreshDrawButtons() });
   guides = createGuideOverlay(dom.guideLayer);
+  videoCache = createVideoCache();
   compare = createCompareController({
     frame: dom.frame,
     videoWrap: dom.videoWrap,
@@ -223,6 +231,7 @@ function boot() {
     getSiblings: getCompareSiblings,
     getCurrentVideo: () => state.video,
     getFps: () => state.fps,
+    resolveVideoUrl: (video) => videoCache?.acquireBlobUrl(video),
     onLayoutChange: () => {
       fitVideoWrap();
       requestAnimationFrame(fitVideoWrap);
@@ -291,6 +300,7 @@ function boot() {
 
   dom.video.addEventListener('loadedmetadata', onMetadata);
   dom.video.addEventListener('loadeddata', () => syncVideoFrame({ forceTransport: true }));
+  dom.video.addEventListener('progress', updateBufferedBar);
   dom.video.addEventListener('play', onPlay);
   dom.video.addEventListener('pause', onPause);
   dom.video.addEventListener('seeked', () => {
@@ -335,6 +345,7 @@ function boot() {
   window.addEventListener('popstate', renderRoute);
   // 老井号链接（页面里的 href="#/"）走这条路，renderRoute 会把它换成正经路径
   window.addEventListener('hashchange', renderRoute);
+  window.addEventListener('beforeunload', releaseMainBlob);
   syncTopbarNav();
   syncComposerCollapse();
   // 没署名就先压暗，首页和带片地址都一样，不必等列表回来
@@ -355,7 +366,7 @@ function cacheDom() {
     'guide-layer', 'danmaku-layer', 'ann-layer', 'draw-layer', 'paused-badge',
     'draw-toolbar', 'range-in', 'range-out', 'range-summary', 'swatches', 'mark-in', 'mark-out',
     'preview-range', 'draw-undo', 'draw-clear', 'draw-cancel', 'draw-save',
-    'play-btn', 'mute-btn', 'tc-now', 'timeline', 'timeline-heatmap', 'timeline-waveform', 'timeline-fill', 'timeline-loop', 'timeline-marks', 'timeline-head', 'tc-total',
+    'play-btn', 'mute-btn', 'tc-now', 'timeline', 'timeline-heatmap', 'timeline-waveform', 'timeline-buffered', 'timeline-fill', 'timeline-loop', 'timeline-marks', 'timeline-head', 'tc-total',
     'transport', 'step-back', 'step-fwd', 'speed-btn', 'loop-btn', 'draw-toggle', 'guide-btn', 'compare-btn', 'guide-menu', 'tl-preview', 'fps-input', 'fps-badge', 'fps-field',
     'danmaku-toggle', 'wave-btn', 'snap-btn', 'help-btn', 'help-modal', 'fullscreen-btn',
     'notice-modal', 'notice-badge', 'notice-ver', 'notice-title', 'notice-lead', 'notice-body', 'notice-tip', 'notice-ok',
@@ -705,7 +716,13 @@ function leaveVideo() {
   state.draw = null;
   setPlaybackRate(1, { notify: false });
   clearLoop({ notify: false });
+  openEpoch += 1;
+  clearTimeout(autoCacheTimer);
+  autoCacheTimer = 0;
+  videoCache?.cancelAll();
   closeGuideMenu();
+  releaseMainBlob();
+  updateBufferedBar();
   compare?.close();
   guides?.clear();
   heatmap?.clear();
@@ -789,6 +806,11 @@ async function showProjectPage(id) {
 
 async function openVideo(id) {
   if (state.video?.id === id) return;
+  const epoch = ++openEpoch;
+  clearTimeout(autoCacheTimer);
+  autoCacheTimer = 0;
+  videoCache?.cancelAll();
+  releaseMainBlob();
   resetSummaryEditor();
   setDocumentTitle('');
   // 片子还在加载时先压暗，直接打开链接不会先闪一屏
@@ -797,6 +819,7 @@ async function openVideo(id) {
   try {
     data = await api.getVideo(id);
   } catch (err) {
+    if (epoch !== openEpoch) return;
     // 分享链接打开锁着的片子：先弹密码框，解开再重来一次
     if (err.locked && err.projectId) {
       const here = location.href;
@@ -813,6 +836,13 @@ async function openVideo(id) {
     }
     toast(err.message, true);
     go('/');
+    return;
+  }
+  if (epoch !== openEpoch) return;
+
+  const cachedHandle = await videoCache?.acquireBlobUrl(data.video).catch(() => null);
+  if (epoch !== openEpoch) {
+    cachedHandle?.revoke();
     return;
   }
 
@@ -863,17 +893,35 @@ async function openVideo(id) {
   timelinePreview.load(data.video);
   guides.setMode(state.guide);
   syncCompareButton();
+  if (cachedHandle?.url) {
+    mainBlobHandle = cachedHandle;
+    state.videoLocalCached = true;
+    state.cacheProgress = 1;
+  } else {
+    state.videoLocalCached = false;
+    state.cacheProgress = 0;
+  }
+  updateBufferedBar();
   renderHeader();
   renderSidebar();
   renderMarks();
   connectEvents(id);
 
-  dom.video.src = `/api/videos/${id}/file`;
+  dom.video.src = cachedHandle?.url || `/api/videos/${id}/file`;
   dom.video.load();
   // 直接输地址进来时浏览器会拦掉带声音的自动播放，静默失败即可
   dom.video.play().catch(() => {
     dom.pausedBadge.hidden = false;
   });
+  if (!cachedHandle && videoCache?.isAvailable()) {
+    const targetVideo = data.video;
+    autoCacheTimer = setTimeout(() => {
+      autoCacheTimer = 0;
+      if (state.video?.id === targetVideo.id && !state.videoLocalCached) {
+        startBackgroundCache(targetVideo);
+      }
+    }, 800);
+  }
   requestAnimationFrame(fitVideoWrap);
 }
 
@@ -884,6 +932,7 @@ function onMetadata() {
   dom.video.playbackRate = state.playbackRate;
   renderMarks();
   renderLoopRange();
+  updateBufferedBar();
   syncVideoFrame({ forceTransport: true });
 
   if (!state.video) return;
@@ -1019,6 +1068,7 @@ function renderHeader() {
   if (video.duration) bits.push(clockTime(video.duration));
   bits.push(`${state.fps} fps`);
   if (video.size) bits.push(fileSize(video.size));
+  if (state.videoLocalCached) bits.push('本地缓存');
   bits.push(relativeTime(video.createdAt));
   dom.videoMeta.textContent = bits.join(' · ');
 }
@@ -1433,6 +1483,92 @@ function initGuideMenu() {
   });
   window.addEventListener('resize', closeGuideMenu);
   document.addEventListener('fullscreenchange', closeGuideMenu);
+}
+
+/* ── 本机原片缓存（IndexedDB，默认开启、2 GB 上限，缓解局域网带宽） ───── */
+
+function releaseMainBlob() {
+  if (mainBlobHandle) {
+    mainBlobHandle.revoke();
+    mainBlobHandle = null;
+  }
+  state.videoLocalCached = false;
+  state.cacheProgress = 0;
+}
+
+function updateBufferedBar() {
+  if (!dom.timelineBuffered) return;
+  let ratio = state.videoLocalCached ? 1 : (state.cacheProgress || 0);
+  if (!state.videoLocalCached && state.video) {
+    const total = duration();
+    const buf = dom.video?.buffered;
+    if (total > 0 && buf && buf.length > 0) {
+      let maxEnd = 0;
+      for (let i = 0; i < buf.length; i += 1) {
+        if (buf.end(i) > maxEnd) maxEnd = buf.end(i);
+      }
+      ratio = Math.max(ratio, Math.min(1, maxEnd / total));
+    }
+  }
+  const pct = Math.max(0, Math.min(100, ratio * 100));
+  dom.timelineBuffered.style.width = `${pct.toFixed(2)}%`;
+  dom.timelineBuffered.classList.toggle('cached', state.videoLocalCached || ratio >= 1);
+}
+
+async function hotSwapToLocalCache(video) {
+  if (!video?.id || state.video?.id !== video.id || state.videoLocalCached) return;
+  if (state.draw) {
+    state.cacheProgress = 1;
+    updateBufferedBar();
+    toast('当前视频已缓存到本机，下次打开自动走本地缓存');
+    return;
+  }
+  const handle = await videoCache?.acquireBlobUrl(video).catch(() => null);
+  if (!handle?.url) return;
+  if (state.video?.id !== video.id || state.draw) {
+    handle.revoke();
+    return;
+  }
+
+  const prevTime = Number.isFinite(dom.video.currentTime) ? dom.video.currentTime : 0;
+  const wasPlaying = !dom.video.paused;
+  const rate = dom.video.playbackRate || 1;
+  const prevHandle = mainBlobHandle;
+  mainBlobHandle = handle;
+  state.videoLocalCached = true;
+  state.cacheProgress = 1;
+
+  dom.video.src = handle.url;
+  dom.video.load();
+  dom.video.addEventListener('loadedmetadata', () => {
+    prevHandle?.revoke();
+    if (state.video?.id !== video.id) return;
+    if (prevTime > 0 && Number.isFinite(dom.video.duration)) {
+      dom.video.currentTime = Math.min(prevTime, Math.max(0, dom.video.duration - 0.02));
+    }
+    dom.video.playbackRate = rate;
+    if (wasPlaying) dom.video.play().catch(() => {});
+  }, { once: true });
+
+  updateBufferedBar();
+  renderHeader();
+  toast('当前视频已缓存到本机，后续拖动与重播不再占局域网带宽');
+}
+
+async function startBackgroundCache(video) {
+  if (!video?.id || !videoCache?.isAvailable()) return;
+  const res = await videoCache.cacheVideo(video, {
+    protectedIds: state.video?.id ? [state.video.id] : [],
+    onProgress: (ratio) => {
+      if (state.video?.id !== video.id) return;
+      state.cacheProgress = ratio;
+      updateBufferedBar();
+    },
+  });
+  if (!res?.ok || res.already) return;
+  if (state.video?.id === video.id) {
+    await hotSwapToLocalCache(video);
+  }
 }
 
 function syncWaveButton(status = waveform?.status || 'idle') {
@@ -3186,6 +3322,7 @@ function connectEvents(videoId) {
     else if (data.kind === 'thumbs') timelinePreview?.onServerReady?.(state.video);
   });
   on('video:removed', (data) => {
+    videoCache?.remove(data.videoId);
     refreshVideos();
     if (state.video?.id === data.videoId) {
       toast('这支片被上传者删掉了');

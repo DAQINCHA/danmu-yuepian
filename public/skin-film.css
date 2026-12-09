@@ -1103,6 +1103,13 @@ html[data-skin="film"] .timeline-rail {
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.75);
 }
 html[data-skin="film"] .timeline:hover .timeline-rail { height: 7px; }
+html[data-skin="film"] .timeline-buffered {
+  border-radius: 2px;
+  background: rgba(255, 242, 218, 0.26);
+}
+html[data-skin="film"] .timeline-buffered.cached {
+  background: rgba(245, 206, 134, 0.34);
+}
 html[data-skin="film"] .timeline-fill {
   border-radius: 2px;
   background: linear-gradient(90deg, #a67123, #e2a84b 62%, #f5ce86);
