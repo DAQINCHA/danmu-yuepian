@@ -142,7 +142,11 @@ function waveformEndpoint(videoId) {
 async function fetchServerWaveform(videoId, signal) {
   try {
     const res = await fetch(waveformEndpoint(videoId), { signal });
-    if (res.status === 204 || res.status === 404) return null;
+    if (res.status === 204) {
+      if (res.headers.get('x-media-pending') === '1') return { status: 'pending', peaks: null };
+      return null;
+    }
+    if (res.status === 404) return null;
     if (!res.ok) return null;
     const data = await res.json();
     if (data?.status === 'no-audio') return { status: 'no-audio', peaks: null };
@@ -161,6 +165,7 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
     return {
       load() {},
       seedFromFile() {},
+      onServerReady() {},
       retry() {},
       setProgress() {},
       setEnabled() {},
@@ -183,6 +188,7 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
   let layoutRetryCount = 0;
   let abortCtrl = null;
   let delayTimer = 0;
+  let pendingPollTimer = 0;
   let runEpoch = 0;
   /** idle | loading | ready | too-large | no-audio | error */
   let status = 'idle';
@@ -215,6 +221,8 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
   function cancelPending() {
     clearTimeout(delayTimer);
     delayTimer = 0;
+    clearTimeout(pendingPollTimer);
+    pendingPollTimer = 0;
     if (layoutRetryRaf) {
       cancelAnimationFrame(layoutRetryRaf);
       layoutRetryRaf = 0;
@@ -388,7 +396,7 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
       if (abortCtrl === ctrl) abortCtrl = null;
     }
     if (epoch !== runEpoch || !enabled) return;
-    if (serverHit) {
+    if (serverHit && serverHit.status !== 'pending') {
       uploadedIds.add(video.id);
       memCache.set(key, serverHit.peaks);
       if (serverHit.peaks) idbSet(key, serverHit.peaks);
@@ -396,7 +404,17 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
       return;
     }
 
+    if (serverHit?.status === 'pending') {
+      schedulePendingPoll(video, key, epoch, 0);
+      return;
+    }
+
     // 2. 服务端暂无时查本机 IndexedDB：命中直接画出，同时静默补传到服务端造福全员
+    await continueAfterServerMiss(video, key, epoch);
+  }
+
+  async function continueAfterServerMiss(video, key, epoch) {
+    if (epoch !== runEpoch || !enabled) return;
     const cached = await idbGet(key);
     if (epoch !== runEpoch || !enabled) return;
     if (cached && cached.length) {
@@ -421,6 +439,37 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
 
     // 3. 首次解码旧片：独立拉流解码并存到服务端
     fetchAndDecode(video, key, epoch, 0);
+  }
+
+  function schedulePendingPoll(video, key, epoch, attempt) {
+    clearTimeout(pendingPollTimer);
+    pendingPollTimer = setTimeout(async () => {
+      pendingPollTimer = 0;
+      if (epoch !== runEpoch || !enabled || currentVideo?.id !== video.id) return;
+      const ctrl = new AbortController();
+      abortCtrl = ctrl;
+      let hit = null;
+      try {
+        hit = await fetchServerWaveform(video.id, ctrl.signal);
+      } catch (err) {
+        if (err?.name === 'AbortError' || epoch !== runEpoch) return;
+      } finally {
+        if (abortCtrl === ctrl) abortCtrl = null;
+      }
+      if (epoch !== runEpoch || !enabled) return;
+      if (hit && hit.status !== 'pending') {
+        uploadedIds.add(video.id);
+        memCache.set(key, hit.peaks);
+        if (hit.peaks) idbSet(key, hit.peaks);
+        applyResult(hit.peaks);
+        return;
+      }
+      if (hit?.status === 'pending' && attempt < 12) {
+        schedulePendingPoll(video, key, epoch, attempt + 1);
+        return;
+      }
+      await continueAfterServerMiss(video, key, epoch);
+    }, attempt < 4 ? 2200 : 3500);
   }
 
   /** 上传完成后用本地 File 零流量提取波形并存服务端，全员首次打开直接秒出 */
@@ -490,6 +539,11 @@ export function createTimelineWaveform(canvas, { onStatus } = {}) {
       else setStatus('idle');
     },
     seedFromFile,
+    onServerReady(video) {
+      if (!enabled || !video?.id || currentVideo?.id !== video.id) return;
+      if (status === 'ready' && peaks) return;
+      startLoad(video);
+    },
     retry() {
       if (!enabled || !currentVideo) return;
       startLoad(currentVideo);

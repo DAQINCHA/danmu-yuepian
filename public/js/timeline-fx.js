@@ -400,7 +400,7 @@ export function createTimelinePreview({
   getContext,
 }) {
   if (!timeline || !popover) {
-    return { load() {}, seedFromFile() {}, reset() {}, hide() {} };
+    return { load() {}, seedFromFile() {}, onServerReady() {}, reset() {}, hide() {} };
   }
 
   // 构建浮卡 DOM（同时支持 0ms 雪碧图与单帧兜底）
@@ -432,6 +432,7 @@ export function createTimelinePreview({
   let currentVideoId = '';
   let loadEpoch = 0;
   let spriteTimer = 0;
+  let pendingPollTimer = 0;
   let spriteAbort = null;
   let bgCancelled = false;
   let hiddenVideo = null;
@@ -471,6 +472,8 @@ export function createTimelinePreview({
   function cancelSpriteWork() {
     clearTimeout(spriteTimer);
     spriteTimer = 0;
+    clearTimeout(pendingPollTimer);
+    pendingPollTimer = 0;
     bgCancelled = true;
     if (spriteAbort) {
       spriteAbort.abort();
@@ -536,7 +539,73 @@ export function createTimelinePreview({
     return entry;
   }
 
-  /** 打开视频时优先加载服务端雪碧图；服务端暂无则低优先级后台生成并补传 */
+  async function tryLoadServerSprite(videoId, epoch, signal) {
+    try {
+      const res = await fetch(thumbsMetaEndpoint(videoId), { signal });
+      if (epoch !== loadEpoch) return 'aborted';
+      if (res.ok && res.status === 200) {
+        const meta = await res.json();
+        if (meta && meta.count > 0 && meta.cols > 0 && meta.rows > 0) {
+          const imgUrl = thumbsImageEndpoint(videoId);
+          await preloadImage(imgUrl);
+          if (epoch !== loadEpoch) return 'aborted';
+          storeSprite(videoId, meta, imgUrl, false);
+          return 'loaded';
+        }
+      }
+      if (res.status === 204 && res.headers.get('x-media-pending') === '1') return 'pending';
+      if (res.status === 204 || res.status === 404) return 'missing';
+      return 'error';
+    } catch (err) {
+      if (err?.name === 'AbortError' || epoch !== loadEpoch) return 'aborted';
+      return 'error';
+    }
+  }
+
+  function scheduleClientSpriteBuild(videoId, epoch) {
+    bgCancelled = false;
+    spriteTimer = setTimeout(() => {
+      spriteTimer = 0;
+      if (epoch !== loadEpoch || bgCancelled || spriteCache.has(videoId) || spriteJobs.has(videoId)) return;
+      const job = (async () => {
+        try {
+          const built = await buildSpriteSheet(
+            `/api/videos/${encodeURIComponent(videoId)}/file?purpose=thumbs-sprite`,
+            { isCancelled: () => epoch !== loadEpoch || bgCancelled, yieldMs: 40 },
+          );
+          if (!built || epoch !== loadEpoch || bgCancelled) return;
+          const objUrl = URL.createObjectURL(built.blob);
+          storeSprite(videoId, built.meta, objUrl, true);
+          uploadSpriteSheet(videoId, built.blob, built.meta).catch(() => {});
+        } catch {
+          /* 旧片后台补传失败静默降级为实时抽帧 */
+        } finally {
+          spriteJobs.delete(videoId);
+        }
+      })();
+      spriteJobs.set(videoId, job);
+    }, 1500);
+  }
+
+  function schedulePendingSpritePoll(videoId, epoch, attempt = 0) {
+    clearTimeout(pendingPollTimer);
+    pendingPollTimer = setTimeout(async () => {
+      pendingPollTimer = 0;
+      if (epoch !== loadEpoch || currentVideoId !== videoId || spriteCache.has(videoId)) return;
+      const ctrl = new AbortController();
+      spriteAbort = ctrl;
+      const outcome = await tryLoadServerSprite(videoId, epoch, ctrl.signal);
+      if (spriteAbort === ctrl) spriteAbort = null;
+      if (epoch !== loadEpoch || outcome === 'loaded' || outcome === 'aborted') return;
+      if (outcome === 'pending' && attempt < 8) {
+        schedulePendingSpritePoll(videoId, epoch, attempt + 1);
+      } else if (outcome === 'missing') {
+        scheduleClientSpriteBuild(videoId, epoch);
+      }
+    }, 4000);
+  }
+
+  /** 打开视频时优先加载服务端雪碧图；服务端暂无且未在后台生成时才低优先级前端抽帧 */
   async function load(video) {
     cancelSpriteWork();
     const epoch = ++loadEpoch;
@@ -563,51 +632,28 @@ export function createTimelinePreview({
 
     const ctrl = new AbortController();
     spriteAbort = ctrl;
-    try {
-      const res = await fetch(thumbsMetaEndpoint(video.id), { signal: ctrl.signal });
-      if (epoch !== loadEpoch) return;
-      if (res.ok && res.status === 200) {
-        const meta = await res.json();
-        if (meta && meta.count > 0 && meta.cols > 0 && meta.rows > 0) {
-          const imgUrl = thumbsImageEndpoint(video.id);
-          await preloadImage(imgUrl);
-          if (epoch !== loadEpoch) return;
-          storeSprite(video.id, meta, imgUrl, false);
-          return;
-        }
-      }
-      if (res.status !== 204 && res.status !== 404) return;
-    } catch (err) {
-      if (err?.name === 'AbortError' || epoch !== loadEpoch) return;
+    const outcome = await tryLoadServerSprite(video.id, epoch, ctrl.signal);
+    if (spriteAbort === ctrl) spriteAbort = null;
+    if (epoch !== loadEpoch || outcome === 'loaded' || outcome === 'aborted' || outcome === 'error') return;
+
+    if (outcome === 'pending') {
+      schedulePendingSpritePoll(video.id, epoch, 0);
       return;
-    } finally {
-      if (spriteAbort === ctrl) spriteAbort = null;
     }
 
-    // 服务端还没有旧片雪碧图：延迟 1.5s 后低优先级后台抽帧并存到服务端（期间悬停照常走实时抽帧兜底）
-    bgCancelled = false;
-    const targetId = video.id;
-    spriteTimer = setTimeout(() => {
-      spriteTimer = 0;
-      if (epoch !== loadEpoch || bgCancelled || spriteCache.has(targetId) || spriteJobs.has(targetId)) return;
-      const job = (async () => {
-        try {
-          const built = await buildSpriteSheet(
-            `/api/videos/${encodeURIComponent(targetId)}/file?purpose=thumbs-sprite`,
-            { isCancelled: () => epoch !== loadEpoch || bgCancelled, yieldMs: 40 },
-          );
-          if (!built || epoch !== loadEpoch || bgCancelled) return;
-          const objUrl = URL.createObjectURL(built.blob);
-          storeSprite(targetId, built.meta, objUrl, true);
-          uploadSpriteSheet(targetId, built.blob, built.meta).catch(() => {});
-        } catch {
-          /* 旧片后台补传失败静默降级为实时抽帧 */
-        } finally {
-          spriteJobs.delete(targetId);
-        }
-      })();
-      spriteJobs.set(targetId, job);
-    }, 1500);
+    // 服务端还没有旧片雪碧图且未启用服务端提取：延迟 1.5s 后低优先级后台抽帧（期间悬停照常走实时抽帧兜底）
+    scheduleClientSpriteBuild(video.id, epoch);
+  }
+
+  async function onServerReady(video) {
+    if (!video?.id || currentVideoId !== video.id || spriteCache.has(video.id)) return;
+    clearTimeout(pendingPollTimer);
+    pendingPollTimer = 0;
+    const epoch = loadEpoch;
+    const ctrl = new AbortController();
+    spriteAbort = ctrl;
+    await tryLoadServerSprite(video.id, epoch, ctrl.signal);
+    if (spriteAbort === ctrl) spriteAbort = null;
   }
 
   /** 上传完成后用本地 File 零流量极速生成雪碧图并传服务端，全员首次打开 0ms 秒出 */
@@ -825,6 +871,7 @@ export function createTimelinePreview({
   return {
     load,
     seedFromFile,
+    onServerReady,
     hide,
     reset() {
       hide();

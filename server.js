@@ -40,6 +40,13 @@ function startFromCommandLine() {
     lines.push(`  数据    ${dataPath.startsWith('..') ? config.dataDir : dataPath}`);
     lines.push('', '  关闭这个窗口即停止服务。', '');
     console.log(lines.join('\n'));
+    server.media?.ready.then((m) => {
+      if (!m) return;
+      const mode = m.enabled
+        ? `FFmpeg 就绪 (${m.hwaccel === 'cuda' ? 'CUDA 硬解' : 'CPU 解码'})`
+        : '未启用 FFmpeg（使用前端解码兜底）';
+      console.log(`  媒体    ${mode}`);
+    }).catch(() => {});
   });
 
   server.on('error', (error) => {
@@ -53,6 +60,7 @@ function startFromCommandLine() {
   const shutdown = () => {
     if (stopping) return;
     stopping = true;
+    server.media?.close();
     server.close();
     process.exit(0);
   };

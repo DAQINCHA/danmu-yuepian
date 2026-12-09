@@ -76,6 +76,7 @@ const state = {
   knowledgeShowAllPitfalls: false,
   knowledgeShowAllTips: false,
   video: null,
+  serverMedia: { enabled: false, hwaccel: 'none' },
   comments: [],
   annotations: [],
   tab: 'all',
@@ -156,7 +157,8 @@ let siteTitle = '弹幕阅片';
 
 /** 多组 / 多部署：服务端算好「弹幕阅片 · 品牌组」或「弹幕阅片 · danmu2」，这里同步到标签栏和左上角 */
 function applySiteTitle() {
-  api.getConfig().then(({ groupName, title }) => {
+  api.getConfig().then(({ groupName, title, serverMedia }) => {
+    if (serverMedia) state.serverMedia = serverMedia;
     if (!title) return;
     // 品牌组只在显示层收成「弹幕阅片」，其余组仍带自己的后缀
     const displayTitle = groupName === '品牌组' || title === '弹幕阅片 · 品牌组'
@@ -3178,6 +3180,11 @@ function connectEvents(videoId) {
   });
   on('video:added', () => refreshVideos());
   on('video:updated', (data) => applyVideoUpdate(data.video));
+  on('media:ready', (data) => {
+    if (!state.video || data.videoId !== state.video.id) return;
+    if (data.kind === 'waveform') waveform?.onServerReady?.(state.video);
+    else if (data.kind === 'thumbs') timelinePreview?.onServerReady?.(state.video);
+  });
   on('video:removed', (data) => {
     refreshVideos();
     if (state.video?.id === data.videoId) {
@@ -3218,6 +3225,13 @@ function applyVideoUpdate(video) {
   if (!state.video) renderLibraryView();
   if (state.video?.id === video.id) {
     if (video.title) state.video.title = video.title;
+    if (video.duration && !state.video.duration) {
+      state.video.duration = video.duration;
+      dom.tcTotal.textContent = timecode(video.duration);
+    }
+    if (video.fps && state.fpsSource === 'default' && video.fps !== state.fps) {
+      applyFps(video.fps, video.fpsSource || 'auto');
+    }
     if (Object.prototype.hasOwnProperty.call(video, 'projectId')) {
       state.video.projectId = video.projectId || null;
       // 被移到别的项目了，标签栏跟着换
@@ -3589,9 +3603,9 @@ async function confirmUpload() {
         setBy: state.author,
       });
     }
-    // 趁本地原文件还在手里，后台零流量提取波形与缩略图雪碧图并存到服务端，之后全员首次打开秒出
+    // 服务端未启用 FFmpeg 时，趁本地原文件还在手里，后台零流量提取波形与缩略图雪碧图并存到服务端
     const uploadedFile = job.file || state.pendingFile;
-    if (uploadedFile) {
+    if (uploadedFile && !state.serverMedia?.enabled) {
       waveform?.seedFromFile(video, uploadedFile);
       timelinePreview?.seedFromFile(video.id, uploadedFile);
     }
