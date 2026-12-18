@@ -12,8 +12,7 @@
   <meta property="og:type" content="website" />
   <!-- og:image 的绝对地址由服务端按当前访问的 Host 注入，见 lib/static.js -->
   <meta property="og:image" content="{{OG_IMAGE}}" />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
+  <meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="theme-color" content="#060b0d" />
   <script>
@@ -28,19 +27,15 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="./styles.css?v=14" />
-  <link rel="stylesheet" href="./skin-film.css?v=11" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
+  <link rel="stylesheet" href="./skin-film.css?v=12" />
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" title="回到项目">
       <img class="brand-mark" src="./assets/favicon.svg" alt="弹幕阅片" width="30" height="30" />
-      <span class="brand-text">
-        <strong id="brand-name">弹幕阅片</strong>
-        <small>局域网协作审片</small>
-      </span>
+      <span class="brand-text"><strong id="brand-name">弹幕阅片</strong><small>局域网协作审片</small></span>
     </a>
-
     <div class="topbar-right">
       <div class="presence" id="presence" tabindex="0" hidden>
         <i class="live-dot" aria-hidden="true"></i>
@@ -50,10 +45,7 @@
       <div class="project-search-field" id="project-search-field" hidden>
         <button class="project-search-toggle" id="project-search-toggle" type="button"
                 aria-label="搜索项目" aria-expanded="false" aria-controls="project-search">
-          <svg class="project-search-icon" viewBox="0 0 16 16" aria-hidden="true">
-            <circle cx="7" cy="7" r="4.4" />
-            <path d="M10.4 10.4 14 14" />
-          </svg>
+          <svg class="project-search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4 14 14" /></svg>
         </button>
         <input id="project-search" class="project-search" type="search" placeholder="搜索项目"
                aria-label="搜索项目" autocomplete="off" spellcheck="false" />
@@ -66,9 +58,7 @@
       </label>
       <button class="icon-btn skin-toggle" id="skin-toggle" type="button"
               aria-label="切换皮肤" aria-pressed="false" title="皮肤：毛玻璃座舱（点击切换胶片剪辑台）">
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M5.8 2.6a2.2 1.6 0 0 0 4.4 0l3.4 1.6-1 2.6-1.6-.7v7.3H5V6.1l-1.6.7-1-2.6z" />
-        </svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.8 2.6a2.2 1.6 0 0 0 4.4 0l3.4 1.6-1 2.6-1.6-.7v7.3H5V6.1l-1.6.7-1-2.6z" /></svg>
       </button>
       <button class="btn ghost" id="library-open" type="button" hidden>返回主页</button>
       <button class="btn ghost" id="home-open" type="button" hidden>返回项目</button>
@@ -118,9 +108,7 @@
           <video id="video" playsinline preload="metadata"></video>
           <div class="compare-layer" id="compare-layer" hidden>
             <video class="compare-video" id="compare-video" playsinline preload="auto"></video>
-            <div class="compare-handle" id="compare-handle" title="左右拖动对比（双击居中）" hidden>
-              <span class="compare-knob" aria-hidden="true">⇄</span>
-            </div>
+            <div class="compare-handle" id="compare-handle" title="左右拖动对比（双击居中）" hidden><span class="compare-knob" aria-hidden="true">⇄</span></div>
             <span class="compare-badge left" id="compare-badge-left"></span>
             <span class="compare-badge right" id="compare-badge-right"></span>
           </div>
@@ -135,25 +123,15 @@
 
       <div class="toolbar draw-toolbar" id="draw-toolbar" hidden>
         <div class="range-field">
-          <span class="tag">入点</span>
-          <b class="mono" id="range-in">00:00.000</b>
-          <span class="nudge">
-            <button class="btn tiny" data-nudge="start:-1" type="button" title="入点后退一帧">◀</button>
-            <button class="btn tiny" data-nudge="start:1" type="button" title="入点前进一帧">▶</button>
-          </span>
+          <span class="tag">入点</span><b class="mono" id="range-in">00:00.000</b>
+          <span class="nudge"><button class="btn tiny" data-nudge="start:-1" type="button" title="入点后退一帧">◀</button><button class="btn tiny" data-nudge="start:1" type="button" title="入点前进一帧">▶</button></span>
         </div>
         <div class="range-field">
-          <span class="tag">出点</span>
-          <b class="mono" id="range-out">00:00.240</b>
-          <span class="nudge">
-            <button class="btn tiny" data-nudge="end:-1" type="button" title="出点后退一帧">◀</button>
-            <button class="btn tiny" data-nudge="end:1" type="button" title="出点前进一帧">▶</button>
-          </span>
+          <span class="tag">出点</span><b class="mono" id="range-out">00:00.240</b>
+          <span class="nudge"><button class="btn tiny" data-nudge="end:-1" type="button" title="出点后退一帧">◀</button><button class="btn tiny" data-nudge="end:1" type="button" title="出点前进一帧">▶</button></span>
         </div>
         <div class="range-summary mono" id="range-summary">6 帧 · 0.24s</div>
-
         <div class="spacer"></div>
-
         <div class="swatches" id="swatches"></div>
         <button class="btn tiny" id="mark-in" type="button" title="把当前时间设为入点 (A)">设入点</button>
         <button class="btn tiny" id="mark-out" type="button" title="把当前时间设为出点 (B)">设出点</button>
@@ -189,15 +167,12 @@
         <button class="icon-btn" id="mute-btn" type="button" title="静音 (M)" aria-label="静音">
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path class="solid" d="M8.4 3.1 5.4 5.5H3.1v5h2.3l3 2.4z" />
-            <g class="mute-waves">
-              <path d="M10.3 6.1a2.7 2.7 0 0 1 0 3.8" />
-              <path d="M12 4.3a5.3 5.3 0 0 1 0 7.4" />
-            </g>
+            <g class="mute-waves"><path d="M10.3 6.1a2.7 2.7 0 0 1 0 3.8" /><path d="M12 4.3a5.3 5.3 0 0 1 0 7.4" /></g>
             <path class="mute-slash" d="M2.9 2.9 13.1 13.1" />
           </svg>
         </button>
         <span class="mono tc" id="tc-now">00:00.000</span>
-        <div class="timeline" id="timeline" role="slider" aria-label="播放进度" tabindex="0">
+        <div class="timeline" id="timeline" role="slider" aria-label="播放进度" tabindex="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <canvas class="timeline-heatmap" id="timeline-heatmap" aria-hidden="true" hidden></canvas>
           <canvas class="timeline-waveform" id="timeline-waveform" aria-hidden="true" hidden></canvas>
           <div class="timeline-rail">
@@ -224,16 +199,11 @@
           <button class="btn tiny mono" id="speed-btn" type="button" title="切换倍速（J 减速 / K 暂停 / L 加速，右键恢复 1x）">1x</button>
           <button class="btn tiny mono" id="loop-btn" type="button" title="I/O 区间循环：点一次设入点 I，再点设出点 O，再点取消（快捷键 I / O / C，右键清除）">I/O</button>
           <button class="btn tiny tool-icon" id="draw-toggle" type="button" title="画笔标注 (D)" aria-label="画笔标注">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M11.3 2.5 13.5 4.7 5.6 12.6 2.8 13.2l.6-2.8z" />
-              <path d="m9.6 4.2 2.2 2.2" />
-            </svg>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.3 2.5 13.5 4.7 5.6 12.6 2.8 13.2l.6-2.8z" /><path d="m9.6 4.2 2.2 2.2" /></svg>
           </button>
           <button class="btn tiny tool-icon" id="guide-btn" type="button" aria-haspopup="menu" aria-expanded="false"
                   title="画面参考线与安全框（抖音/小红书避让区、2.35:1 电影遮幅、三分线；快捷键 G，右键关闭）" aria-label="画面参考线与安全框">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M5.8 2.4v11.2M10.2 2.4v11.2M2.4 5.8h11.2M2.4 10.2h11.2" />
-            </svg>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.8 2.4v11.2M10.2 2.4v11.2M2.4 5.8h11.2M2.4 10.2h11.2" /></svg>
           </button>
           <button class="btn tiny" id="compare-btn" type="button" hidden
                   title="与同项目其他版本同步对比（卷帘 / 分屏 / 像素差值）">对比</button>
@@ -247,22 +217,16 @@
           </button>
           <button class="btn tiny tool-icon" id="help-btn" type="button" title="快捷键速查 (?)" aria-label="快捷键速查">?</button>
           <button class="btn tiny tool-icon" id="fullscreen-btn" type="button" title="全屏 (F)" aria-label="全屏">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M2.6 5.8V2.8h3M10.4 2.8h3v3M13.4 10.2v3h-3M5.6 13.2h-3v-3" />
-            </svg>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 5.8V2.8h3M10.4 2.8h3v3M13.4 10.2v3h-3M5.6 13.2h-3v-3" /></svg>
           </button>
         </div>
       </div>
 
-      <button class="btn primary composer-reveal" id="composer-reveal" type="button"
-              aria-expanded="false" aria-controls="composer">发弹幕</button>
-
+      <button class="btn primary composer-reveal" id="composer-reveal" type="button" aria-expanded="false" aria-controls="composer">发弹幕</button>
       <form class="composer" id="composer" hidden>
         <button class="btn ghost tiny composer-collapse" id="composer-collapse" type="button">收起</button>
-        <button class="composer-time mono" id="composer-time" type="button"
-                title="点击切换：当前帧弹幕 / 整体意见（记在第 0 帧）">
-          <span id="composer-time-text">00:00.000</span>
-          <span class="composer-mode-arrow" aria-hidden="true">⇄</span>
+        <button class="composer-time mono" id="composer-time" type="button" title="点击切换：当前帧弹幕 / 整体意见（记在第 0 帧）">
+          <span id="composer-time-text">00:00.000</span><span class="composer-mode-arrow" aria-hidden="true">⇄</span>
         </button>
         <button class="composer-autopause" id="composer-autopause" type="button" aria-pressed="true"
                 title="打字时自动暂停（点击关闭）" aria-label="打字时自动暂停">
@@ -293,53 +257,27 @@
   <!-- 窄屏主页底部悬浮胶囊（桌面端由 .library-bar 里的 .home-tabs 承担） -->
   <nav class="mobile-dock" id="home-dock" aria-label="主页切换" hidden>
     <button class="mobile-dock-btn active" data-home-tab="project" type="button" aria-current="page">
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="3" width="7" height="7" rx="1.5" />
-        <rect x="14" y="14" width="7" height="7" rx="1.5" />
-        <rect x="3" y="14" width="7" height="7" rx="1.5" />
-      </svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /></svg>
       <span>项目</span>
     </button>
     <button class="mobile-dock-btn" data-home-tab="personal" type="button">
-      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
-        <circle cx="12" cy="7" r="4" />
-      </svg>
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
       <span>个人</span>
     </button>
   </nav>
 
-  <!-- 片库 -->
-  <div class="modal" id="library-modal" hidden>
-    <div class="modal-box wide">
-      <header class="modal-head">
-        <h2>项目</h2>
-        <button class="icon-btn" data-close-modal type="button">✕</button>
-      </header>
-      <div class="library-grid" id="library-grid"></div>
-    </div>
-  </div>
-
   <!-- 上传 -->
   <div class="modal" id="upload-modal" hidden>
     <div class="modal-box">
-      <header class="modal-head">
-        <h2>上传视频</h2>
-        <button class="icon-btn" data-close-modal type="button">✕</button>
-      </header>
-
-      <label class="field required">
-        <span>你的名字 · 必填 <em>不署名不能上传</em></span>
+      <header class="modal-head"><h2>上传视频</h2><button class="icon-btn" data-close-modal type="button">✕</button></header>
+      <label class="field required"><span>你的名字 · 必填 <em>不署名不能上传</em></span>
         <input id="upload-author" type="text" maxlength="16" placeholder="剪辑师本人或代传者" autocomplete="off" spellcheck="false" />
       </label>
-
       <div class="field required" id="upload-project">
         <span>放到哪个项目 · 必填 <em>选个项目再上传</em></span>
         <select id="upload-project-select"></select>
         <input id="upload-new-project" type="text" maxlength="40" placeholder="或输入新项目名" autocomplete="off" />
       </div>
-
       <div class="field" id="upload-new-lock" hidden>
         <span>给新项目设个密码 <em>可不填；不填就是普通项目</em></span>
         <div class="pf-password-row">
@@ -347,30 +285,19 @@
           <button class="btn tiny" id="upload-new-random" type="button" title="随机生成 4 位">随机</button>
         </div>
       </div>
-
-      <label class="field">
-        <span id="title-label">片名</span>
-        <input id="title-input" type="text" maxlength="80" placeholder="片名" autocomplete="off" />
-      </label>
-
+      <label class="field"><span id="title-label">片名</span><input id="title-input" type="text" maxlength="80" placeholder="片名" autocomplete="off" /></label>
       <div class="dropzone" id="dropzone" tabindex="0">
         <p class="dz-main">把视频拖进来，或点击选择文件</p>
         <p class="dz-sub">mp4 / webm / mov，建议 H.264 编码的 mp4，浏览器兼容最好</p>
         <input type="file" id="file-input" accept="video/*,.mkv" hidden />
       </div>
-
       <div class="upload-pending" id="upload-pending" hidden>
-        <div class="pending-info">
-          <b id="pending-name"></b>
-          <span class="mono" id="pending-size"></span>
-        </div>
+        <div class="pending-info"><b id="pending-name"></b><span class="mono" id="pending-size"></span></div>
       </div>
-
       <div class="upload-progress" id="upload-progress" hidden>
         <div class="bar"><div class="bar-fill" id="bar-fill"></div></div>
         <p class="mono" id="upload-status">准备上传…</p>
       </div>
-
       <button class="btn primary" id="upload-start" type="button">上传并审片</button>
     </div>
   </div>
@@ -379,165 +306,51 @@
   <div class="modal report-modal" id="report-modal" hidden>
     <div class="modal-box report-box">
       <header class="modal-head report-head">
-        <div>
-          <h2 id="report-title">审片报告</h2>
-          <p class="report-sub" id="report-sub"></p>
-        </div>
+        <div><h2 id="report-title">审片报告</h2><p class="report-sub" id="report-sub"></p></div>
         <button class="icon-btn" data-close-modal type="button">✕</button>
       </header>
-
-      <div class="report-progress">
-        <span class="mono" id="report-count"></span>
-      </div>
-
+      <div class="report-progress"><span class="mono" id="report-count"></span></div>
       <div class="report-toolbar">
         <div class="report-filters" id="report-filters">
           <button class="tab active" data-filter="all" type="button">全部</button>
           <button class="tab" data-filter="todo" type="button">仅未处理</button>
         </div>
-        <label class="report-opt" title="关掉后报告里（页面、report.md、PDF）不显示意见和回复的署名">
-          <input type="checkbox" id="report-names" checked> 显示名字
-        </label>
-        <label class="report-opt" title="给每条（或每组相近的）弹幕截一张画面">
-          <input type="checkbox" id="report-frames" checked> 截帧
-        </label>
+        <label class="report-opt" title="关掉后报告里（页面、report.md、PDF）不显示意见和回复的署名"><input type="checkbox" id="report-names" checked> 显示名字</label>
+        <label class="report-opt" title="给每条（或每组相近的）弹幕截一张画面"><input type="checkbox" id="report-frames" checked> 截帧</label>
         <label class="report-opt" title="时间相隔在此秒数内的意见合并成一个画面">
           画面抓取间隔
           <select class="report-gap" id="report-gap">
-            <option value="0.5">0.5 秒内合并</option>
-            <option value="1" selected>1 秒内合并</option>
-            <option value="2">2 秒内合并</option>
-            <option value="0">不合并</option>
+            <option value="0.5">0.5 秒内合并</option><option value="1" selected>1 秒内合并</option>
+            <option value="2">2 秒内合并</option><option value="0">不合并</option>
           </select>
         </label>
         <span class="spacer"></span>
         <button class="btn tiny" id="report-download" type="button" title="report.md + 所有截帧图片打成一个 .zip">下载报告 (.zip)</button>
         <button class="btn tiny primary" id="report-print" type="button" title="生成 PDF 并在页面里预览">报告PDF</button>
       </div>
-
       <div class="report-list" id="report-list"></div>
       <p class="report-foot">勾选「已改」会把进度同步给所有正在看的人，勾完这一版就能直接发给导演。</p>
     </div>
   </div>
 
-  <!-- 项目上锁：进门前输密码 -->
-  <div class="modal" id="lock-modal" hidden role="dialog" aria-modal="true" aria-labelledby="lock-title">
+  <!-- 通用弹窗：解锁 / 项目表单 / 文本确认 -->
+  <div class="modal" id="dialog-modal" hidden role="dialog" aria-modal="true" aria-labelledby="dlg-title">
     <div class="modal-box">
       <header class="modal-head">
-        <h2 id="lock-title">这个项目需要密码</h2>
-        <button class="icon-btn" id="lock-close" type="button" data-close-modal>✕</button>
+        <h2 id="dlg-title"></h2>
+        <button class="icon-btn" id="dlg-close" type="button" aria-label="关闭">✕</button>
       </header>
-      <label class="field">
-        <span>项目密码</span>
-        <input id="lock-input" type="password" maxlength="64" autocomplete="off" enterkeyhint="go" />
-      </label>
-      <p class="lock-hint" id="lock-hint" hidden></p>
-      <p class="lock-error" id="lock-error" hidden></p>
-      <div class="ask-actions">
-        <button class="btn ghost" id="lock-cancel" type="button">取消</button>
-        <button class="btn primary" id="lock-ok" type="button">进入项目</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 新建 / 修改项目（含密码） -->
-  <div class="modal" id="project-form-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pf-title">
-    <div class="modal-box">
-      <header class="modal-head">
-        <h2 id="pf-title">新建项目</h2>
-        <button class="icon-btn" id="pf-close" type="button" data-close-modal>✕</button>
-      </header>
-      <label class="field" id="pf-name-field">
-        <span>项目名称</span>
-        <input id="pf-name" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
-      </label>
-      <label class="field" id="pf-current-field" hidden>
-        <span>当前密码 <em>改密码或取消密码要验证</em></span>
-        <input id="pf-current" type="password" maxlength="64" autocomplete="off" />
-      </label>
-      <div class="field">
-        <span>项目密码 <em>4 位以上；留空就是不上锁</em></span>
-        <div class="pf-password-row">
-          <input id="pf-password" type="password" maxlength="64" placeholder="不上锁" autocomplete="new-password" />
-          <button class="btn tiny" id="pf-random" type="button" title="随机生成 4 位">随机</button>
-        </div>
-      </div>
-      <label class="field">
-        <span>提示语 <em>明文，解锁时会显示，可不填</em></span>
-        <input id="pf-hint" type="text" maxlength="60" autocomplete="off" />
-      </label>
-      <p class="lock-error" id="pf-error" hidden></p>
-      <div class="ask-actions">
-        <button class="btn ghost" id="pf-remove" type="button" hidden>取消密码</button>
-        <span class="spacer"></span>
-        <button class="btn ghost" id="pf-cancel" type="button">取消</button>
-        <button class="btn primary" id="pf-ok" type="button">保存</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- 替代 window.prompt / window.confirm -->
-  <div class="modal" id="ask-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ask-title">
-    <div class="modal-box">
-      <header class="modal-head">
-        <h2 id="ask-title"></h2>
-        <button class="icon-btn" id="ask-close" type="button" data-close-modal>✕</button>
-      </header>
-      <form class="field" id="ask-field" hidden>
-        <input id="ask-input" type="text" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-labelledby="ask-title" />
-      </form>
-      <label class="field" id="ask-secret-field" hidden>
-        <span id="ask-secret-label">项目密码</span>
-        <input id="ask-secret" type="password" maxlength="64" autocomplete="off" enterkeyhint="done" />
-      </label>
-      <p class="lock-error" id="ask-error" hidden></p>
-      <div class="ask-actions">
-        <button class="btn ghost" id="ask-cancel" type="button">取消</button>
-        <button class="btn primary" id="ask-ok" type="button">确定</button>
-      </div>
+      <form id="dlg-body"></form>
+      <p class="lock-error" id="dlg-error" hidden></p>
+      <div class="ask-actions" id="dlg-actions"></div>
     </div>
   </div>
 
   <!-- 快捷键速查 -->
   <div class="modal" id="help-modal" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
     <div class="modal-box help-box">
-      <header class="modal-head">
-        <h2 id="help-title">快捷键速查</h2>
-        <button class="icon-btn" data-close-modal type="button" aria-label="关闭">✕</button>
-      </header>
-      <div class="help-groups">
-        <section class="help-group">
-          <h3>播放与变速</h3>
-          <dl class="help-list">
-            <div><dt><kbd>空格</kbd> / <kbd>K</kbd></dt><dd>播放 / 暂停</dd></div>
-            <div><dt><kbd>J</kbd> / <kbd>L</kbd></dt><dd>减速 / 加速（0.25x – 2x）</dd></div>
-            <div><dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>后退 / 前进一帧</dd></div>
-            <div><dt><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd>后退 / 前进 1 秒</dd></div>
-            <div><dt><kbd>M</kbd></dt><dd>静音 / 取消静音</dd></div>
-            <div><dt><kbd>F</kbd></dt><dd>全屏</dd></div>
-          </dl>
-        </section>
-        <section class="help-group">
-          <h3>I/O 循环与核对</h3>
-          <dl class="help-list">
-            <div><dt><kbd>I</kbd></dt><dd>设循环入点 I</dd></div>
-            <div><dt><kbd>O</kbd></dt><dd>设循环出点 O（直接开启循环）</dd></div>
-            <div><dt><kbd>C</kbd></dt><dd>取消 I/O 循环</dd></div>
-            <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>跳到上一条 / 下一条未处理意见</dd></div>
-          </dl>
-        </section>
-        <section class="help-group">
-          <h3>画笔与截屏</h3>
-          <dl class="help-list">
-            <div><dt><kbd>D</kbd></dt><dd>进入 / 退出画笔模式</dd></div>
-            <div><dt><kbd>A</kbd> / <kbd>B</kbd></dt><dd>设画笔入点 / 出点</dd></div>
-            <div><dt><kbd>Z</kbd></dt><dd>撤销上一笔</dd></div>
-            <div><dt><kbd>S</kbd></dt><dd>截取当前帧（含弹幕与笔迹）</dd></div>
-            <div><dt><kbd>G</kbd></dt><dd>切换参考线 / 安全框</dd></div>
-            <div><dt><kbd>?</kbd> / <kbd>Esc</kbd></dt><dd>开关本速查卡 / 关闭弹窗</dd></div>
-          </dl>
-        </section>
-      </div>
+      <header class="modal-head"><h2 id="help-title">快捷键速查</h2><button class="icon-btn" data-close-modal type="button" aria-label="关闭">✕</button></header>
+      <div class="help-groups" id="help-groups"></div>
       <p class="help-tip">提示：输入框里打字时快捷键不会误触发；右键点倍速按钮可一键回 1x，右键点 I/O 按钮可清除循环。</p>
     </div>
   </div>
@@ -547,10 +360,7 @@
     <div class="modal-box notice-box">
       <header class="modal-head notice-head">
         <div class="notice-title-wrap">
-          <div class="notice-title-row">
-            <span class="notice-badge" id="notice-badge">更新公告</span>
-            <span class="notice-date" id="notice-ver"></span>
-          </div>
+          <div class="notice-title-row"><span class="notice-badge" id="notice-badge">更新公告</span><span class="notice-date" id="notice-ver"></span></div>
           <h2 id="notice-title"></h2>
           <p class="notice-lead" id="notice-lead"></p>
         </div>
@@ -577,9 +387,7 @@
 
   <div class="guide-menu" id="guide-menu" role="menu" aria-label="画面参考线" hidden></div>
   <div class="tl-preview" id="tl-preview" aria-hidden="true" hidden></div>
-
   <div class="toast" id="toast" hidden></div>
-
   <script type="module" src="./app.js"></script>
 </body>
 </html>
