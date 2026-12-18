@@ -1,345 +1,174 @@
 import { timecode } from './format.js';
+import { createKvStore } from './idb.js';
 
-/**
- * 超级时间轴特效（第 5 期）：
- *  1. 弹幕争议密度「热力山脉」—— 用平滑高斯核密度把弹幕与画笔分布绘在时间轴正上方；
- *  2. 悬停缩略图预览 + 附近意见速览 —— 量化时间槽 + 内存 / IndexedDB 缓存，滑过即看且不重复拖带宽。
- */
-
+/** 时间轴特效：弹幕争议密度热力山脉 + 悬停缩略图与附近意见速览 */
 const HEAT_BINS = 120;
 const THUMB_MAX_EDGE = 240;
 const THUMB_QUALITY = 0.72;
-const THUMB_DB_NAME = 'danmu-yuepian-thumbs';
-const THUMB_STORE = 'frames';
 const THUMB_MAX_SLOTS = 48;
-// 服务端雪碧图：单格最长边 160px（16:9 → 160×90，9:16 → 90×160），8 列网格，整支片约 120~350KB
+// 服务端雪碧图：单格最长边 160px，8 列网格，整支片约 120~350KB
 const SPRITE_MAX_EDGE = 160;
 const SPRITE_COLS = 8;
 const SPRITE_QUALITY = 0.68;
 const SPRITE_MAX_BYTES = 1800 * 1024;
-
-/* ── IndexedDB 缩略图缓存（静默降级：无痕/禁用时只走内存） ──────────── */
-
-let dbPromise = null;
-
-function openThumbDb() {
-  if (dbPromise) return dbPromise;
-  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
-  dbPromise = new Promise((resolve) => {
-    try {
-      const req = indexedDB.open(THUMB_DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(THUMB_STORE)) {
-          db.createObjectStore(THUMB_STORE);
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-  return dbPromise;
-}
-
-async function idbGet(key) {
-  const db = await openThumbDb();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(THUMB_STORE, 'readonly');
-      const req = tx.objectStore(THUMB_STORE).get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function idbSet(key, blob) {
-  const db = await openThumbDb();
-  if (!db) return;
-  try {
-    const tx = db.transaction(THUMB_STORE, 'readwrite');
-    tx.objectStore(THUMB_STORE).put(blob, key);
-  } catch {
-    /* 空间满了或无痕模式，忽略 */
-  }
-}
+const thumbStore = createKvStore('danmu-yuepian-thumbs', 'frames');
 
 /* ── 1. 弹幕热力山脉 ───────────────────────────────────────────────── */
 
 function computeHeatCurve(comments, annotations, total) {
   const bins = new Float32Array(HEAT_BINS);
   if (!(total > 0)) return { bins, max: 0 };
-
-  // 带宽按采样点数自适应，保证短片和长片都能画出平滑山脉
-  const sigma = 2.1;
-  const radius = Math.ceil(sigma * 3);
-  const inv2s2 = 1 / (2 * sigma * sigma);
+  const sigma = 2.1, radius = Math.ceil(sigma * 3), inv2s2 = 1 / (2 * sigma * sigma);
   let hasAny = false;
-
   const splat = (time, weight) => {
     const center = (Math.min(total, Math.max(0, time)) / total) * (HEAT_BINS - 1);
-    const lo = Math.max(0, Math.floor(center - radius));
-    const hi = Math.min(HEAT_BINS - 1, Math.ceil(center + radius));
-    for (let i = lo; i <= hi; i += 1) {
-      const d = i - center;
-      bins[i] += weight * Math.exp(-(d * d) * inv2s2);
-    }
+    const lo = Math.max(0, Math.floor(center - radius)), hi = Math.min(HEAT_BINS - 1, Math.ceil(center + radius));
+    for (let i = lo; i <= hi; i += 1) { const d = i - center; bins[i] += weight * Math.exp(-(d * d) * inv2s2); }
     hasAny = true;
   };
-
   for (const c of comments) {
-    // 第 0 帧是「整体意见」，不计入局部热力峰，免得片头永远顶一根假尖峰
     if (!Number.isFinite(c.time) || c.time < 0.001) continue;
-    const replies = Array.isArray(c.replies) ? c.replies.length : 0;
-    splat(c.time, 1 + Math.min(replies, 5) * 0.35);
+    splat(c.time, 1 + Math.min(Array.isArray(c.replies) ? c.replies.length : 0, 5) * 0.35);
   }
-
   for (const a of annotations) {
     if (!Number.isFinite(a.start)) continue;
     const end = Number.isFinite(a.end) && a.end > a.start ? a.end : a.start;
-    const replies = Array.isArray(a.replies) ? a.replies.length : 0;
-    const weight = 1.35 + Math.min(replies, 5) * 0.35;
-    const span = end - a.start;
-    const steps = Math.max(1, Math.min(6, Math.ceil((span / total) * HEAT_BINS * 0.6)));
-    for (let k = 0; k < steps; k += 1) {
-      const t = steps === 1 ? (a.start + end) / 2 : a.start + (span * k) / (steps - 1);
-      splat(t, weight / steps);
-    }
+    const weight = 1.35 + Math.min(Array.isArray(a.replies) ? a.replies.length : 0, 5) * 0.35;
+    const span = end - a.start, steps = Math.max(1, Math.min(6, Math.ceil((span / total) * HEAT_BINS * 0.6)));
+    for (let k = 0; k < steps; k += 1) splat(steps === 1 ? (a.start + end) / 2 : a.start + (span * k) / (steps - 1), weight / steps);
   }
-
   if (!hasAny) return { bins, max: 0 };
-
   let max = 0;
-  for (let i = 0; i < HEAT_BINS; i += 1) {
-    if (bins[i] > max) max = bins[i];
-  }
+  for (let i = 0; i < HEAT_BINS; i += 1) if (bins[i] > max) max = bins[i];
   return { bins, max };
 }
 
 export function createTimelineHeatmap(canvas) {
   if (!canvas) return { update() {}, clear() {} };
   const ctx = canvas.getContext('2d');
-  let lastData = null;
+  let lastData = null, colors = null;
+
+  function readColors() {
+    const styles = getComputedStyle(canvas);
+    const token = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+    colors = {
+      fill: [token('--heat-fill-0', 'rgba(240, 215, 154, 0.56)'), token('--heat-fill-1', 'rgba(34, 193, 195, 0.36)'),
+        token('--heat-fill-2', 'rgba(34, 193, 195, 0.03)')],
+      stroke: [token('--heat-stroke-0', 'rgba(255, 232, 168, 0.95)'), token('--heat-stroke-1', 'rgba(127, 240, 234, 0.85)'),
+        token('--heat-stroke-2', 'rgba(34, 193, 195, 0.25)')],
+    };
+  }
 
   function draw() {
-    if (!lastData) {
-      canvas.hidden = true;
-      return;
-    }
+    if (!lastData) { canvas.hidden = true; return; }
     const { comments, annotations, total } = lastData;
     const { bins, max } = computeHeatCurve(comments, annotations, total);
-    if (!(max > 0)) {
-      canvas.hidden = true;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
-
+    if (!(max > 0)) { canvas.hidden = true; ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
     canvas.hidden = false;
     const rect = canvas.getBoundingClientRect();
     if (rect.width < 20 || rect.height < 6) return;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = rect.width;
-    const h = rect.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = rect.width, h = rect.height;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // 轻微开方压缩动态范围，让小山丘也看得见、最高峰仍然最醒目
-    const normMax = Math.max(max, 1.15);
-    const baseY = h - 1;
-    const peakH = h - 4;
+    const normMax = Math.max(max, 1.15), baseY = h - 1, peakH = h - 4;
     const pts = [];
     for (let i = 0; i < HEAT_BINS; i += 1) {
-      const x = (i / (HEAT_BINS - 1)) * w;
-      const ratio = Math.min(1, bins[i] / normMax);
-      const shaped = Math.pow(ratio, 0.78);
-      const y = baseY - shaped * peakH;
-      pts.push([x, y]);
+      pts.push([(i / (HEAT_BINS - 1)) * w, baseY - Math.pow(Math.min(1, bins[i] / normMax), 0.78) * peakH]);
     }
-
-    // 构造平滑二次贝塞尔路径
     const traceCurve = () => {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length - 1; i += 1) {
-        const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-        const my = (pts[i][1] + pts[i + 1][1]) / 2;
-        ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+        ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
       }
-      const last = pts[pts.length - 1];
-      ctx.lineTo(last[0], last[1]);
+      ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
     };
 
-    // 填充渐变与山脊描边：颜色走 CSS 变量，切换皮肤自动联动
-    const styles = getComputedStyle(canvas);
-    const token = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
-
+    if (!colors) readColors();
     const fillGrad = ctx.createLinearGradient(0, 0, 0, baseY);
-    fillGrad.addColorStop(0, token('--heat-fill-0', 'rgba(240, 215, 154, 0.56)'));
-    fillGrad.addColorStop(0.45, token('--heat-fill-1', 'rgba(34, 193, 195, 0.36)'));
-    fillGrad.addColorStop(1, token('--heat-fill-2', 'rgba(34, 193, 195, 0.03)'));
+    fillGrad.addColorStop(0, colors.fill[0]); fillGrad.addColorStop(0.45, colors.fill[1]); fillGrad.addColorStop(1, colors.fill[2]);
+    traceCurve(); ctx.lineTo(w, baseY); ctx.lineTo(0, baseY); ctx.closePath();
+    ctx.fillStyle = fillGrad; ctx.fill();
 
-    traceCurve();
-    ctx.lineTo(w, baseY);
-    ctx.lineTo(0, baseY);
-    ctx.closePath();
-    ctx.fillStyle = fillGrad;
-    ctx.fill();
-
-    // 山脊流光描边
     const strokeGrad = ctx.createLinearGradient(0, 0, 0, baseY);
-    strokeGrad.addColorStop(0, token('--heat-stroke-0', 'rgba(255, 232, 168, 0.95)'));
-    strokeGrad.addColorStop(0.55, token('--heat-stroke-1', 'rgba(127, 240, 234, 0.85)'));
-    strokeGrad.addColorStop(1, token('--heat-stroke-2', 'rgba(34, 193, 195, 0.25)'));
-
+    strokeGrad.addColorStop(0, colors.stroke[0]); strokeGrad.addColorStop(0.55, colors.stroke[1]); strokeGrad.addColorStop(1, colors.stroke[2]);
     traceCurve();
-    ctx.lineWidth = 1.4;
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = strokeGrad;
-    ctx.stroke();
+    ctx.lineWidth = 1.4; ctx.lineJoin = 'round'; ctx.strokeStyle = strokeGrad; ctx.stroke();
   }
 
   if (typeof ResizeObserver === 'function') {
     let raf = 0;
     new ResizeObserver(() => {
       if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        draw();
-      });
+      raf = requestAnimationFrame(() => { raf = 0; colors = null; draw(); });
     }).observe(canvas);
   }
-
   return {
-    update(comments, annotations, total) {
-      lastData = { comments, annotations, total };
-      draw();
-    },
-    redraw() {
-      draw();
-    },
-    clear() {
-      lastData = null;
-      canvas.hidden = true;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-    },
+    update(comments, annotations, total) { lastData = { comments, annotations, total }; draw(); },
+    redraw() { colors = null; draw(); },
+    clear() { lastData = null; canvas.hidden = true; ctx.clearRect(0, 0, canvas.width, canvas.height); },
   };
 }
 
 /* ── 2. 悬停缩略图预览 + 附近弹幕速览 ─────────────────────────────── */
 
-function waitSeek(video, timeout = 3500) {
+function waitEvent(video, ev, timeout = 5000) {
   return new Promise((resolve, reject) => {
-    let done = false;
-    const finish = (fn, arg) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      video.removeEventListener('seeked', onOk);
-      video.removeEventListener('error', onErr);
-      fn(arg);
-    };
-    const onOk = () => finish(resolve);
-    const onErr = () => finish(reject, new Error('seek error'));
-    const timer = setTimeout(() => finish(reject, new Error('seek timeout')), timeout);
-    video.addEventListener('seeked', onOk);
-    video.addEventListener('error', onErr);
+    const cleanup = () => { clearTimeout(timer); video.removeEventListener(ev, onOk); video.removeEventListener('error', onErr); };
+    const onOk = () => { cleanup(); resolve(); };
+    const onErr = () => { cleanup(); reject(new Error(`${ev} error`)); };
+    const timer = setTimeout(() => { cleanup(); reject(new Error(`${ev} timeout`)); }, timeout);
+    video.addEventListener(ev, onOk); video.addEventListener('error', onErr);
   });
 }
 
-function waitMetadata(video, timeout = 5000) {
-  if (video.readyState >= 1) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    let done = false;
-    const finish = (fn, arg) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      video.removeEventListener('loadedmetadata', onOk);
-      video.removeEventListener('error', onErr);
-      fn(arg);
-    };
-    const onOk = () => finish(resolve);
-    const onErr = () => finish(reject, new Error('meta error'));
-    const timer = setTimeout(() => finish(reject, new Error('meta timeout')), timeout);
-    video.addEventListener('loadedmetadata', onOk);
-    video.addEventListener('error', onErr);
-  });
-}
-
-function canvasToBlob(canvas, quality = THUMB_QUALITY) {
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob || null), 'image/jpeg', quality);
-  });
-}
+const canvasToBlob = (canvas, quality = THUMB_QUALITY) => new Promise((resolve) => {
+  canvas.toBlob((blob) => resolve(blob || null), 'image/jpeg', quality);
+});
 
 function preloadImage(url) {
   return new Promise((resolve, reject) => {
-    const pic = new Image();
-    pic.decoding = 'async';
-    pic.onload = () => resolve(url);
-    pic.onerror = () => reject(new Error('sprite image load failed'));
+    const pic = Object.assign(new Image(), { decoding: 'async', onload: () => resolve(url), onerror: () => reject(new Error('sprite image load failed')) });
     pic.src = url;
   });
 }
 
-function pauseMs(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
+const pauseMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const thumbsMetaEndpoint = (videoId) => `/api/videos/${encodeURIComponent(videoId)}/thumbs`;
+const thumbsImageEndpoint = (videoId) => `/api/videos/${encodeURIComponent(videoId)}/thumbs.jpg`;
 
-function thumbsMetaEndpoint(videoId) {
-  return `/api/videos/${encodeURIComponent(videoId)}/thumbs`;
-}
-
-function thumbsImageEndpoint(videoId) {
-  return `/api/videos/${encodeURIComponent(videoId)}/thumbs.jpg`;
-}
-
-/**
- * 从本地 File（上传者零流量）或视频直链抽帧拼成一张 JPEG 雪碧图，
- * 供全员共享服务端单份缓存，悬停时间轴 0ms 瞬出。
- */
-async function buildSpriteSheet(srcUrl, { isCancelled = () => false, yieldMs = 0 } = {}) {
-  const v = document.createElement('video');
-  v.muted = true;
-  v.playsInline = true;
-  v.preload = 'auto';
+function createHiddenVideo(preload = 'metadata') {
+  const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload });
   v.setAttribute('aria-hidden', 'true');
   v.style.cssText = 'position:fixed;left:-8px;top:-8px;width:2px;height:2px;opacity:0;pointer-events:none;';
   document.body.appendChild(v);
+  return v;
+}
 
+function disposeHiddenVideo(v) { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); }
+
+/** 从本地 File（上传者零流量）或视频直链抽帧拼成 JPEG 雪碧图，供全员共享服务端缓存 */
+async function buildSpriteSheet(srcUrl, { isCancelled = () => false, yieldMs = 0 } = {}) {
+  const v = createHiddenVideo('auto');
   try {
-    v.src = srcUrl;
-    v.load();
-    await waitMetadata(v, 10000);
+    v.src = srcUrl; v.load();
+    if (v.readyState < 1) await waitEvent(v, 'loadedmetadata', 10000);
     if (isCancelled()) return null;
-
-    const total = Number(v.duration);
-    const vw = v.videoWidth;
-    const vh = v.videoHeight;
+    const total = Number(v.duration), vw = v.videoWidth, vh = v.videoHeight;
     if (!(total > 0) || !vw || !vh) return null;
 
     const count = Math.max(8, Math.min(THUMB_MAX_SLOTS, Math.round(total * 1.2)));
-    const cols = Math.min(SPRITE_COLS, count);
-    const rows = Math.ceil(count / cols);
+    const cols = Math.min(SPRITE_COLS, count), rows = Math.ceil(count / cols);
     const scale = Math.min(1, SPRITE_MAX_EDGE / Math.max(vw, vh));
     // 偶像素宽高，JPEG 采样更干净
     const cellW = Math.max(32, Math.round((vw * scale) / 2) * 2);
     const cellH = Math.max(32, Math.round((vh * scale) / 2) * 2);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = cols * cellW;
-    canvas.height = rows * cellH;
+    const canvas = Object.assign(document.createElement('canvas'), { width: cols * cellW, height: rows * cellH });
     const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#05080a';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#05080a'; ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     let drawn = 0;
     for (let i = 0; i < count; i += 1) {
@@ -347,193 +176,107 @@ async function buildSpriteSheet(srcUrl, { isCancelled = () => false, yieldMs = 0
       const t = Math.min(Math.max(0, total - 0.05), ((i + 0.5) / count) * total);
       try {
         if (Math.abs(v.currentTime - t) > 0.02 || v.readyState < 2) {
-          const sought = waitSeek(v, 4000);
-          v.currentTime = t;
-          await sought;
+          const sought = waitEvent(v, 'seeked', 4000); v.currentTime = t; await sought;
         }
         if (isCancelled()) return null;
-        const col = i % cols;
-        const row = Math.floor(i / cols);
-        ctx.drawImage(v, col * cellW, row * cellH, cellW, cellH);
+        ctx.drawImage(v, (i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH);
         drawn += 1;
-      } catch {
-        // 单帧解码偶发超时跳过，不中断整张雪碧图
-      }
+      } catch { /* 单帧解码偶发超时跳过，不中断整张雪碧图 */ }
       if (yieldMs > 0 && i < count - 1) await pauseMs(yieldMs);
     }
-
     if (drawn < Math.max(2, Math.floor(count * 0.5))) return null;
-
     let blob = await canvasToBlob(canvas, SPRITE_QUALITY);
-    if (blob && blob.size > SPRITE_MAX_BYTES) {
-      blob = await canvasToBlob(canvas, 0.52);
-    }
+    if (blob && blob.size > SPRITE_MAX_BYTES) blob = await canvasToBlob(canvas, 0.52);
     if (!blob || blob.size > SPRITE_MAX_BYTES || isCancelled()) return null;
-
-    return {
-      blob,
-      meta: { count, cols, rows, cellW, cellH, duration: total },
-    };
+    return { blob, meta: { count, cols, rows, cellW, cellH, duration: total } };
   } finally {
-    v.pause();
-    v.removeAttribute('src');
-    v.load();
-    v.remove();
+    disposeHiddenVideo(v);
   }
 }
 
 async function uploadSpriteSheet(videoId, blob, meta) {
   const res = await fetch(thumbsMetaEndpoint(videoId), {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'image/jpeg',
-      'X-Thumb-Meta': encodeURIComponent(JSON.stringify(meta)),
-    },
-    body: blob,
+    method: 'PUT', body: blob, headers: { 'Content-Type': 'image/jpeg', 'X-Thumb-Meta': encodeURIComponent(JSON.stringify(meta)) },
   });
   return res.ok;
 }
 
-export function createTimelinePreview({
-  timeline,
-  popover,
-  getContext,
-}) {
-  if (!timeline || !popover) {
-    return { load() {}, seedFromFile() {}, onServerReady() {}, reset() {}, hide() {} };
-  }
+export function createTimelinePreview({ timeline, popover, getContext }) {
+  if (!timeline || !popover) return { load() {}, seedFromFile() {}, onServerReady() {}, reset() {}, hide() {} };
 
-  // 构建浮卡 DOM（同时支持 0ms 雪碧图与单帧兜底）
-  const media = document.createElement('div');
-  media.className = 'tl-preview-media';
-  const spriteEl = document.createElement('div');
-  spriteEl.className = 'tl-preview-sprite';
+  const el = (tag, cls) => Object.assign(document.createElement(tag), { className: cls });
+  const media = el('div', 'tl-preview-media');
+  const spriteEl = el('div', 'tl-preview-sprite');
   spriteEl.hidden = true;
-  const img = document.createElement('img');
-  img.alt = '';
-  img.decoding = 'async';
-  const tcBadge = document.createElement('span');
-  tcBadge.className = 'tl-preview-tc mono';
+  const img = Object.assign(el('img', ''), { alt: '', decoding: 'async' });
+  const tcBadge = el('span', 'tl-preview-tc mono');
   media.append(spriteEl, img, tcBadge);
-
-  const note = document.createElement('div');
-  note.className = 'tl-preview-note';
+  const note = el('div', 'tl-preview-note');
   note.hidden = true;
-
   popover.replaceChildren(media, note);
 
-  /** 当前视频的兜底单帧缩略图缓存：slotIndex -> objectUrl */
+  /** 兜底单帧缩略图：cacheKey -> objectUrl */
   const memUrls = new Map();
-  /** 服务端雪碧图缓存：videoId -> { count, cols, rows, cellW, cellH, duration, imageUrl, isBlobUrl } */
+  /** 服务端雪碧图：videoId -> { count, cols, rows, cellW, cellH, duration, imageUrl, isBlobUrl } */
   const spriteCache = new Map();
   /** 正在生成的雪碧图任务：videoId -> Promise */
   const spriteJobs = new Map();
-
-  let currentVideoId = '';
-  let loadEpoch = 0;
-  let spriteTimer = 0;
-  let pendingPollTimer = 0;
-  let spriteAbort = null;
-  let bgCancelled = false;
-  let hiddenVideo = null;
-  let hiddenSrc = '';
-  let busy = false;
-  let desiredSlot = null; // { videoId, url, idx, count, slotTime }
-  let activeSlot = -1;
-  let lastShownUrl = '';
-  let lastSpriteBg = '';
+  let currentVideoId = '', loadEpoch = 0, spriteTimer = 0, pendingPollTimer = 0;
+  let spriteAbort = null, bgCancelled = false, hiddenVideo = null, hiddenSrc = '';
+  let busy = false, desiredSlot = null, activeSlot = -1, lastShownUrl = '', lastSpriteBg = '';
 
   function ensureHiddenVideo(url) {
-    if (!hiddenVideo) {
-      hiddenVideo = document.createElement('video');
-      hiddenVideo.muted = true;
-      hiddenVideo.playsInline = true;
-      hiddenVideo.preload = 'metadata';
-      hiddenVideo.setAttribute('aria-hidden', 'true');
-      hiddenVideo.style.cssText = 'position:fixed;left:-8px;top:-8px;width:2px;height:2px;opacity:0;pointer-events:none;';
-      document.body.appendChild(hiddenVideo);
-    }
-    if (hiddenSrc !== url) {
-      hiddenSrc = url;
-      hiddenVideo.src = url;
-      hiddenVideo.load();
-    }
+    if (!hiddenVideo) hiddenVideo = createHiddenVideo('metadata');
+    if (hiddenSrc !== url) { hiddenSrc = url; hiddenVideo.src = url; hiddenVideo.load(); }
     return hiddenVideo;
   }
 
   function releaseHiddenVideo() {
     if (!hiddenVideo) return;
     hiddenSrc = '';
-    hiddenVideo.pause();
-    hiddenVideo.removeAttribute('src');
-    hiddenVideo.load();
+    hiddenVideo.pause(); hiddenVideo.removeAttribute('src'); hiddenVideo.load();
   }
 
   function cancelSpriteWork() {
-    clearTimeout(spriteTimer);
-    spriteTimer = 0;
-    clearTimeout(pendingPollTimer);
-    pendingPollTimer = 0;
+    clearTimeout(spriteTimer); spriteTimer = 0; clearTimeout(pendingPollTimer); pendingPollTimer = 0;
     bgCancelled = true;
-    if (spriteAbort) {
-      spriteAbort.abort();
-      spriteAbort = null;
-    }
+    if (spriteAbort) { spriteAbort.abort(); spriteAbort = null; }
   }
 
   function clearMemoryCache() {
     for (const url of memUrls.values()) URL.revokeObjectURL(url);
-    memUrls.clear();
-    lastShownUrl = '';
-    lastSpriteBg = '';
-    img.removeAttribute('src');
-    img.hidden = false;
-    spriteEl.hidden = true;
-    spriteEl.style.backgroundImage = '';
-    media.classList.remove('loaded');
+    memUrls.clear(); lastShownUrl = ''; lastSpriteBg = ''; img.removeAttribute('src'); img.hidden = false;
+    spriteEl.hidden = true; spriteEl.style.backgroundImage = ''; media.classList.remove('loaded');
   }
 
   function slotInfo(time, total, countOverride = 0) {
     const count = countOverride || Math.max(8, Math.min(THUMB_MAX_SLOTS, Math.round(total * 1.2)));
     const idx = Math.min(count - 1, Math.max(0, Math.floor((time / total) * count)));
-    const slotTime = Math.min(Math.max(0, total - 0.05), ((idx + 0.5) / count) * total);
-    return { idx, count, slotTime };
+    return { idx, count, slotTime: Math.min(Math.max(0, total - 0.05), ((idx + 0.5) / count) * total) };
   }
-
-  function cacheKey(videoId, count, idx) {
-    return `${videoId}:${count}:${idx}`;
-  }
+  const cacheKey = (videoId, count, idx) => `${videoId}:${count}:${idx}`;
 
   function showSpriteCell(sprite, idx) {
-    const col = idx % sprite.cols;
-    const row = Math.floor(idx / sprite.cols);
-    const xPct = sprite.cols > 1 ? (col / (sprite.cols - 1)) * 100 : 0;
-    const yPct = sprite.rows > 1 ? (row / (sprite.rows - 1)) * 100 : 0;
+    const col = idx % sprite.cols, row = Math.floor(idx / sprite.cols);
     if (lastSpriteBg !== sprite.imageUrl) {
       lastSpriteBg = sprite.imageUrl;
       spriteEl.style.backgroundImage = `url("${sprite.imageUrl}")`;
       spriteEl.style.backgroundSize = `${sprite.cols * 100}% ${sprite.rows * 100}%`;
     }
+    const xPct = sprite.cols > 1 ? (col / (sprite.cols - 1)) * 100 : 0, yPct = sprite.rows > 1 ? (row / (sprite.rows - 1)) * 100 : 0;
     spriteEl.style.backgroundPosition = `${xPct}% ${yPct}%`;
-    spriteEl.hidden = false;
-    img.hidden = true;
-    media.classList.add('loaded');
+    spriteEl.hidden = false; img.hidden = true; media.classList.add('loaded');
   }
 
   function showImage(url) {
-    spriteEl.hidden = true;
-    img.hidden = false;
+    spriteEl.hidden = true; img.hidden = false;
     if (lastShownUrl === url) return;
-    lastShownUrl = url;
-    img.src = url;
-    media.classList.add('loaded');
+    lastShownUrl = url; img.src = url; media.classList.add('loaded');
   }
 
   function storeSprite(videoId, meta, imageUrl, isBlobUrl = false) {
     const prev = spriteCache.get(videoId);
-    if (prev && prev.isBlobUrl && prev.imageUrl !== imageUrl) {
-      URL.revokeObjectURL(prev.imageUrl);
-    }
+    if (prev && prev.isBlobUrl && prev.imageUrl !== imageUrl) URL.revokeObjectURL(prev.imageUrl);
     const entry = { ...meta, imageUrl, isBlobUrl };
     spriteCache.set(videoId, entry);
     return entry;
@@ -546,8 +289,7 @@ export function createTimelinePreview({
       if (res.ok && res.status === 200) {
         const meta = await res.json();
         if (meta && meta.count > 0 && meta.cols > 0 && meta.rows > 0) {
-          const imgUrl = thumbsImageEndpoint(videoId);
-          await preloadImage(imgUrl);
+          const imgUrl = thumbsImageEndpoint(videoId); await preloadImage(imgUrl);
           if (epoch !== loadEpoch) return 'aborted';
           storeSprite(videoId, meta, imgUrl, false);
           return 'loaded';
@@ -574,22 +316,17 @@ export function createTimelinePreview({
             { isCancelled: () => epoch !== loadEpoch || bgCancelled, yieldMs: 40 },
           );
           if (!built || epoch !== loadEpoch || bgCancelled) return;
-          const objUrl = URL.createObjectURL(built.blob);
-          storeSprite(videoId, built.meta, objUrl, true);
+          storeSprite(videoId, built.meta, URL.createObjectURL(built.blob), true);
           uploadSpriteSheet(videoId, built.blob, built.meta).catch(() => {});
-        } catch {
-          /* 旧片后台补传失败静默降级为实时抽帧 */
-        } finally {
-          spriteJobs.delete(videoId);
-        }
+        } catch { /* 旧片后台补传失败静默降级为实时抽帧 */ }
+        finally { spriteJobs.delete(videoId); }
       })();
       spriteJobs.set(videoId, job);
     }, 1500);
   }
 
   function schedulePendingSpritePoll(videoId, epoch, attempt = 0) {
-    clearTimeout(pendingPollTimer);
-    pendingPollTimer = setTimeout(async () => {
+    clearTimeout(pendingPollTimer); pendingPollTimer = setTimeout(async () => {
       pendingPollTimer = 0;
       if (epoch !== loadEpoch || currentVideoId !== videoId || spriteCache.has(videoId)) return;
       const ctrl = new AbortController();
@@ -597,11 +334,8 @@ export function createTimelinePreview({
       const outcome = await tryLoadServerSprite(videoId, epoch, ctrl.signal);
       if (spriteAbort === ctrl) spriteAbort = null;
       if (epoch !== loadEpoch || outcome === 'loaded' || outcome === 'aborted') return;
-      if (outcome === 'pending' && attempt < 8) {
-        schedulePendingSpritePoll(videoId, epoch, attempt + 1);
-      } else if (outcome === 'missing') {
-        scheduleClientSpriteBuild(videoId, epoch);
-      }
+      if (outcome === 'pending' && attempt < 8) schedulePendingSpritePoll(videoId, epoch, attempt + 1);
+      else if (outcome === 'missing') scheduleClientSpriteBuild(videoId, epoch);
     }, 4000);
   }
 
@@ -609,54 +343,29 @@ export function createTimelinePreview({
   async function load(video) {
     cancelSpriteWork();
     const epoch = ++loadEpoch;
-    if (!video?.id) {
-      currentVideoId = '';
-      clearMemoryCache();
-      releaseHiddenVideo();
-      return;
-    }
-
-    if (video.id !== currentVideoId) {
-      clearMemoryCache();
-      releaseHiddenVideo();
-      currentVideoId = video.id;
-    }
-
+    if (!video?.id) { currentVideoId = ''; clearMemoryCache(); releaseHiddenVideo(); return; }
+    if (video.id !== currentVideoId) { clearMemoryCache(); releaseHiddenVideo(); currentVideoId = video.id; }
     if (spriteCache.has(video.id)) return;
-
-    // 刚上传完正在用本地 File 生成雪碧图：直接等待即可
-    if (spriteJobs.has(video.id)) {
-      await spriteJobs.get(video.id);
-      return;
-    }
-
+    if (spriteJobs.has(video.id)) { await spriteJobs.get(video.id); return; }
     const ctrl = new AbortController();
     spriteAbort = ctrl;
     const outcome = await tryLoadServerSprite(video.id, epoch, ctrl.signal);
     if (spriteAbort === ctrl) spriteAbort = null;
     if (epoch !== loadEpoch || outcome === 'loaded' || outcome === 'aborted' || outcome === 'error') return;
-
-    if (outcome === 'pending') {
-      schedulePendingSpritePoll(video.id, epoch, 0);
-      return;
-    }
-
-    // 服务端还没有旧片雪碧图且未启用服务端提取：延迟 1.5s 后低优先级后台抽帧（期间悬停照常走实时抽帧兜底）
+    if (outcome === 'pending') { schedulePendingSpritePoll(video.id, epoch, 0); return; }
     scheduleClientSpriteBuild(video.id, epoch);
   }
 
   async function onServerReady(video) {
     if (!video?.id || currentVideoId !== video.id || spriteCache.has(video.id)) return;
-    clearTimeout(pendingPollTimer);
-    pendingPollTimer = 0;
-    const epoch = loadEpoch;
+    clearTimeout(pendingPollTimer); pendingPollTimer = 0;
     const ctrl = new AbortController();
     spriteAbort = ctrl;
-    await tryLoadServerSprite(video.id, epoch, ctrl.signal);
+    await tryLoadServerSprite(video.id, loadEpoch, ctrl.signal);
     if (spriteAbort === ctrl) spriteAbort = null;
   }
 
-  /** 上传完成后用本地 File 零流量极速生成雪碧图并传服务端，全员首次打开 0ms 秒出 */
+  /** 上传完成后用本地 File 零流量极速生成雪碧图并传服务端 */
   function seedFromFile(videoId, file) {
     if (!videoId || !file || spriteCache.has(videoId) || spriteJobs.has(videoId)) return Promise.resolve();
     const job = (async () => {
@@ -664,15 +373,10 @@ export function createTimelinePreview({
       try {
         const built = await buildSpriteSheet(localUrl, { yieldMs: 0 });
         if (!built) return;
-        const objUrl = URL.createObjectURL(built.blob);
-        storeSprite(videoId, built.meta, objUrl, true);
+        storeSprite(videoId, built.meta, URL.createObjectURL(built.blob), true);
         await uploadSpriteSheet(videoId, built.blob, built.meta).catch(() => {});
-      } catch {
-        /* 生成失败不影响正常看片，后续悬停会自动兜底 */
-      } finally {
-        URL.revokeObjectURL(localUrl);
-        spriteJobs.delete(videoId);
-      }
+      } catch { /* 生成失败不影响正常看片，后续悬停会自动兜底 */ }
+      finally { URL.revokeObjectURL(localUrl); spriteJobs.delete(videoId); }
     })();
     spriteJobs.set(videoId, job);
     return job;
@@ -686,21 +390,12 @@ export function createTimelinePreview({
         const job = desiredSlot;
         desiredSlot = null;
         if (job.videoId !== currentVideoId) continue;
-
         const sprite = spriteCache.get(job.videoId);
-        if (sprite) {
-          if (activeSlot === job.idx) showSpriteCell(sprite, Math.min(sprite.count - 1, job.idx));
-          continue;
-        }
-
+        if (sprite) { if (activeSlot === job.idx) showSpriteCell(sprite, Math.min(sprite.count - 1, job.idx)); continue; }
         const key = cacheKey(job.videoId, job.count, job.idx);
-        if (memUrls.has(key)) {
-          if (activeSlot === job.idx) showImage(memUrls.get(key));
-          continue;
-        }
-
+        if (memUrls.has(key)) { if (activeSlot === job.idx) showImage(memUrls.get(key)); continue; }
         // 先查 IndexedDB：二次打开同一支片秒出，不拉视频流
-        const cachedBlob = await idbGet(key);
+        const cachedBlob = await thumbStore.get(key);
         if (job.videoId !== currentVideoId) continue;
         if (cachedBlob) {
           const objUrl = URL.createObjectURL(cachedBlob);
@@ -708,129 +403,81 @@ export function createTimelinePreview({
           if (activeSlot === job.idx) showImage(objUrl);
           continue;
         }
-
         // 实时从隐藏 <video> 抽一帧缩略图（仅在雪碧图尚未就绪时兜底）
         try {
           const v = ensureHiddenVideo(job.url);
-          await waitMetadata(v);
+          if (v.readyState < 1) await waitEvent(v, 'loadedmetadata', 5000);
           if (job.videoId !== currentVideoId) continue;
           if (desiredSlot && desiredSlot.idx !== job.idx) continue;
-
           if (Math.abs(v.currentTime - job.slotTime) > 0.02 || v.readyState < 2) {
-            const sought = waitSeek(v);
-            v.currentTime = job.slotTime;
-            await sought;
+            const sought = waitEvent(v, 'seeked', 3500); v.currentTime = job.slotTime; await sought;
           }
           if (job.videoId !== currentVideoId) continue;
           if (!v.videoWidth || !v.videoHeight) continue;
-
           const scale = Math.min(1, THUMB_MAX_EDGE / Math.max(v.videoWidth, v.videoHeight));
-          const canvas = document.createElement('canvas');
-          canvas.width = Math.max(2, Math.round(v.videoWidth * scale));
-          canvas.height = Math.max(2, Math.round(v.videoHeight * scale));
+          const canvas = Object.assign(document.createElement('canvas'), {
+            width: Math.max(2, Math.round(v.videoWidth * scale)), height: Math.max(2, Math.round(v.videoHeight * scale)),
+          });
           canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
-
           const blob = await canvasToBlob(canvas);
           if (!blob || job.videoId !== currentVideoId) continue;
           const objUrl = URL.createObjectURL(blob);
-          memUrls.set(key, objUrl);
-          idbSet(key, blob);
+          memUrls.set(key, objUrl); thumbStore.set(key, blob);
           if (activeSlot === job.idx) showImage(objUrl);
-        } catch {
-          /* 单帧超时或编码暂未解码，静默跳过不影响下次悬停 */
-        }
+        } catch { /* 单帧超时或暂未解码，静默跳过 */ }
       }
-    } finally {
-      busy = false;
-    }
+    } finally { busy = false; }
   }
 
   function summarizeNearby(comments, annotations, time, total) {
     const windowSec = Math.max(0.75, Math.min(2.2, total * 0.022));
-    const nearComments = [];
+    let commentHits = 0, nearest = null, annHits = 0, firstAnn = null;
     for (const c of comments) {
       if (c.time < 0.001) continue;
-      if (Math.abs(c.time - time) <= windowSec) nearComments.push(c);
+      const d = Math.abs(c.time - time);
+      if (d > windowSec) continue;
+      commentHits += 1;
+      if (!nearest || d < Math.abs(nearest.time - time)) nearest = c;
     }
-    const nearAnns = [];
     for (const a of annotations) {
-      if (time >= a.start - windowSec * 0.5 && time <= a.end + windowSec * 0.5) nearAnns.push(a);
+      if (time < a.start - windowSec * 0.5 || time > a.end + windowSec * 0.5) continue;
+      annHits += 1;
+      if (!firstAnn) firstAnn = a;
     }
-
-    const totalHits = nearComments.length + nearAnns.length;
+    const totalHits = commentHits + annHits;
     if (!totalHits) return '';
-
-    if (nearComments.length) {
-      nearComments.sort((a, b) => Math.abs(a.time - time) - Math.abs(b.time - time));
-      const top = nearComments[0];
-      const prefix = totalHits > 1 ? `🔥 ${totalHits} 条 · ` : '';
-      return `${prefix}${top.author || '匿名'}：${top.text}`;
-    }
-    const firstAnn = nearAnns[0];
-    const prefix = nearAnns.length > 1 ? `✎ ${nearAnns.length} 处画笔 · ` : '✎ ';
-    return `${prefix}${firstAnn.author || '匿名'} 的画笔标注`;
+    if (commentHits) return `${totalHits > 1 ? `🔥 ${totalHits} 条 · ` : ''}${nearest.author || '匿名'}：${nearest.text}`;
+    return `${annHits > 1 ? `✎ ${annHits} 处画笔 · ` : '✎ '}${firstAnn.author || '匿名'} 的画笔标注`;
   }
 
-  function hide() {
-    popover.hidden = true;
-    activeSlot = -1;
-  }
+  function hide() { popover.hidden = true; activeSlot = -1; }
 
   function showAt(clientX) {
     const ctx = getContext();
-    if (!ctx || !ctx.video || !ctx.total || ctx.blocked) {
-      hide();
-      return;
-    }
-
-    if (ctx.video.id !== currentVideoId) {
-      clearMemoryCache();
-      releaseHiddenVideo();
-      currentVideoId = ctx.video.id;
-    }
-
+    if (!ctx || !ctx.video || !ctx.total || ctx.blocked) { hide(); return; }
+    if (ctx.video.id !== currentVideoId) { clearMemoryCache(); releaseHiddenVideo(); currentVideoId = ctx.video.id; }
     const rect = timeline.getBoundingClientRect();
     if (rect.width < 20) return;
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const hoverTime = ratio * ctx.total;
+    const hoverTime = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * ctx.total;
 
-    // 尺寸自适应：横屏 192×108，竖屏自动按比例收窄，不拉变形
-    const vw = ctx.videoWidth || 16;
-    const vh = ctx.videoHeight || 9;
-    const aspect = vw / vh;
-    let boxW = 192;
-    let boxH = Math.round(boxW / aspect);
-    if (boxH > 132) {
-      boxH = 132;
-      boxW = Math.max(88, Math.round(boxH * aspect));
-    }
-    media.style.width = `${boxW}px`;
-    media.style.height = `${boxH}px`;
+    // 尺寸自适应：横屏 192×108，竖屏按比例收窄不拉变形
+    const aspect = (ctx.videoWidth || 16) / (ctx.videoHeight || 9);
+    let boxW = 192, boxH = Math.round(boxW / aspect);
+    if (boxH > 132) { boxH = 132; boxW = Math.max(88, Math.round(boxH * aspect)); }
+    media.style.width = `${boxW}px`; media.style.height = `${boxH}px`;
 
-    // 时间码 + 帧号
     const frame = Math.round(hoverTime * (ctx.fps || 25));
     tcBadge.textContent = `${timecode(hoverTime)} · F${frame}`;
-
-    // 附近弹幕 / 画笔摘要
     const summary = summarizeNearby(ctx.comments, ctx.annotations, hoverTime, ctx.total);
-    if (summary) {
-      note.textContent = summary;
-      note.hidden = false;
-    } else {
-      note.hidden = true;
-    }
+    note.hidden = !summary; if (summary) note.textContent = summary;
 
-    // 挂到当前全屏容器或 body，防止全屏下被盖住
     const host = document.fullscreenElement || document.body;
     if (popover.parentNode !== host) host.appendChild(popover);
     popover.hidden = false;
-
-    const popW = popover.offsetWidth || (boxW + 12);
-    const popH = popover.offsetHeight || (boxH + 24);
+    const popW = popover.offsetWidth || (boxW + 12), popH = popover.offsetHeight || (boxH + 24);
     const left = Math.min(window.innerWidth - popW - 10, Math.max(10, clientX - popW / 2));
     const top = Math.max(10, rect.top - popH - 14);
-    popover.style.left = `${Math.round(left)}px`;
-    popover.style.top = `${Math.round(top)}px`;
+    popover.style.left = `${Math.round(left)}px`; popover.style.top = `${Math.round(top)}px`;
 
     // 优先走服务端雪碧图：0ms 瞬出、零 seek 延迟
     const sprite = spriteCache.get(ctx.video.id);
@@ -840,20 +487,15 @@ export function createTimelinePreview({
       showSpriteCell(sprite, slot.idx);
       return;
     }
-
     // 雪碧图尚未就绪时走实时单帧兜底
     const slot = slotInfo(hoverTime, ctx.total);
     activeSlot = slot.idx;
     const key = cacheKey(ctx.video.id, slot.count, slot.idx);
-    if (memUrls.has(key)) {
-      showImage(memUrls.get(key));
-    } else {
+    if (memUrls.has(key)) showImage(memUrls.get(key));
+    else {
       desiredSlot = {
-        videoId: ctx.video.id,
-        url: `/api/videos/${encodeURIComponent(ctx.video.id)}/file?purpose=thumbs-live`,
-        idx: slot.idx,
-        count: slot.count,
-        slotTime: slot.slotTime,
+        videoId: ctx.video.id, url: `/api/videos/${encodeURIComponent(ctx.video.id)}/file?purpose=thumbs-live`,
+        idx: slot.idx, count: slot.count, slotTime: slot.slotTime,
       };
       processQueue();
     }
@@ -869,17 +511,10 @@ export function createTimelinePreview({
   document.addEventListener('fullscreenchange', hide);
 
   return {
-    load,
-    seedFromFile,
-    onServerReady,
-    hide,
+    load, seedFromFile, onServerReady, hide,
     reset() {
-      hide();
-      cancelSpriteWork();
-      desiredSlot = null;
-      currentVideoId = '';
-      clearMemoryCache();
-      releaseHiddenVideo();
+      hide(); cancelSpriteWork(); desiredSlot = null; currentVideoId = '';
+      clearMemoryCache(); releaseHiddenVideo();
     },
   };
 }
